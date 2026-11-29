@@ -498,11 +498,11 @@ Exports the person's entire local device OPFS profile (collections, plugins, plu
 
 #### authoring.check
 
-`authoring.check(code)` → { ok: true, manifest: { id, name, description, scope }, permissions: [{ name, about }] } or { ok: false, error }
+`authoring.check(code)` → { ok: true, manifest: { id, name, description, scope }, permissions: [{ name, about }], replaces?: { id, name }, note? } or { ok: false, error }
 
 Needs: `plugins:read`.
 
-Reads a draft's manifest the way the kernel will, without running it, and says what each permission would let it do.
+Reads a draft's manifest the way the kernel will, without running it, and says what each permission would let it do. When its id is one of the app's own plugins, which saving it would replace in this app, replaces names that plugin and note says to pick another id unless replacing it was asked for.
 
 #### authoring.choose
 
