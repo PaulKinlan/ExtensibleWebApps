@@ -54,11 +54,13 @@ export default async function ({ check, context, URL: site, errors }) {
     noDescription: outcome(() => describedMethods({ bus: { post: { args: "()", returns: "true" } } }, ["bus"], "x")),
     notItsService: outcome(() => describedMethods({ llm: { post: method } }, ["bus"], "x")),
     badParam: outcome(() => describedMethods({ bus: { post: { ...method, params: [{ name: "topic", type: "string" }] } } }, ["bus"], "x")),
+    badSchema: outcome(() => describedMethods({ bus: { post: { ...method, params: [{ name: "kind", schema: { type: "string", enum: "csv" } }] } } }, ["bus"], "x")),
+    listSchema: outcome(() => describedMethods({ bus: { post: { ...method, params: [{ name: "kind", schema: [] }] } } }, ["bus"], "x")),
     optionalFirst: outcome(() => describedMethods({ bus: { post: { ...method, params: [{ name: "a", schema: {}, optional: true }, { name: "b", schema: {} }] } } }, ["bus"], "x")),
   };
   check(
-    "a manifest whose methods the build doesn't understand stops it: a key it doesn't know, a method with no description, a service the module doesn't list, an argument with no schema, an optional argument before a required one",
-    /isn't something it may say/.test(refused.unknownKey) && /needs description/.test(refused.noDescription) && /isn't one of its services/.test(refused.notItsService) && /isn't something it may say/.test(refused.badParam) && /only trailing arguments/.test(refused.optionalFirst) && !outcome(() => describedMethods({ bus: { post: { ...method, needs: "bus", reviewed: true, params: [{ name: "topic", schema: { type: "string" } }] } } }, ["bus"], "x")),
+    "a manifest whose methods the build doesn't understand stops it: a key it doesn't know, a method with no description, a service the module doesn't list, an argument with no schema or a schema the kernel wouldn't take, an optional argument before a required one",
+    /isn't something it may say/.test(refused.unknownKey) && /needs description/.test(refused.noDescription) && /isn't one of its services/.test(refused.notItsService) && /isn't something it may say/.test(refused.badParam) && /only trailing arguments/.test(refused.optionalFirst) && /enum must be a list/.test(refused.badSchema) && /schema must be an object/.test(refused.listSchema) && !outcome(() => describedMethods({ bus: { post: { ...method, needs: "bus", reviewed: true, params: [{ name: "topic", schema: { type: "string" } }] } } }, ["bus"], "x")),
     JSON.stringify(refused),
   );
   const always = modules.filter((name) => manifests[name].starts === "always");

@@ -47,6 +47,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
+import { checkSchema } from "./src/kernel/schema.ts";
 
 const ID = "virtual:kernel-modules";
 const TOOLS_ID = "virtual:tool-index";
@@ -170,7 +171,11 @@ export function describedMethods(methods: unknown, services: string[], file: str
       const params = (doc as { params?: unknown }).params;
       if (params === undefined) continue;
       if (!Array.isArray(params)) throw new Error(`${where}: params must be a list`);
-      params.forEach((param, i) => shaped(param, PARAM, `${where}: params[${i}]`));
+      params.forEach((param, i) => {
+        shaped(param, PARAM, `${where}: params[${i}]`);
+        // As a collection's schema is checked (src/kernel/schema.ts): a list of tools hands it to a model, and a call is checked against it.
+        checkSchema(param.schema, `${where}: params[${i}].schema`);
+      });
       const names = params.map((p) => p.name);
       if (new Set(names).size !== names.length) throw new Error(`${where}: params names an argument twice`);
       const late = params.findIndex((p, i) => p.optional && params.slice(i + 1).some((q) => !q.optional));
