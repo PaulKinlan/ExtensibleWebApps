@@ -28,7 +28,7 @@ import type { Host, Hosts } from "../../src/kernel/hosts";
 import type { RemotePlugins } from "../../src/kernel/remote";
 import { record as trace } from "../../src/kernel/trace";
 
-/** The reflect methods a member's device may ask the space: every one, as reflect only reads. */
+/** The reflect methods a member's device may ask the space: every one, as reflect only reads. module.json lists them too, for `sync.reflect`'s `method`. */
 export const READS = ["snapshot", "plugins", "hooks", "workers", "tabs", "source"];
 
 /** How long a device waits for the space's answer. */

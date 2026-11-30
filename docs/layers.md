@@ -59,10 +59,10 @@ The core is what every app and every space server needs to run any plugin at all
 | Seeing what happened | [`trace.ts`](../src/kernel/trace.ts), [`changes.ts`](../src/kernel/changes.ts) | The trace of every dispatch, and the change log |
 | The data | [`store.ts`](../src/kernel/store.ts), [`paths.ts`](../src/kernel/paths.ts), [`records.ts`](../src/kernel/records.ts), [`schema.ts`](../src/kernel/schema.ts), [`legacy.ts`](../src/kernel/legacy.ts) | The data folder, path checks, collections and their schemas, and data kept in an older layout carried over (`legacy.ts` is fetched only for a folder that still has such data) |
 | Asking the person | [`review.ts`](../src/kernel/review.ts), [`review-card.ts`](../src/kernel/review-card.ts), [`review-batch.ts`](../src/kernel/review-batch.ts), [`diff.ts`](../src/kernel/diff.ts) | Review cards for writes outside a plugin's own data, with a line diff, and grouped batch actions (`review-batch.ts`, fetched when two or more changes wait in the same place). The core keeps who was allowed what; the cards and the diff (`review-card.ts`, `diff.ts`) are fetched the first time the person is asked |
-| Keys and the network | [`secrets.ts`](../src/kernel/secrets.ts), [`secrets-card.ts`](../src/kernel/secrets-card.ts), [`net.ts`](../src/kernel/net.ts), [`address.ts`](../src/kernel/address.ts) | Secrets a plugin can use but never read, the requests made with them, and what counts as an email address (for the `email` module and the servers' accounts). The card that asks the person for a key (`secrets-card.ts`) is fetched the first time one is asked for, and `net.ts` the first time a plugin makes a request through it |
+| Keys and the network | [`secrets.ts`](../src/kernel/secrets.ts), [`secrets-card.ts`](../src/kernel/secrets-card.ts), [`net.ts`](../src/kernel/net.ts), [`net.json`](../src/kernel/net.json), [`address.ts`](../src/kernel/address.ts) | Secrets a plugin can use but never read, the requests made with them, and what counts as an email address (for the `email` module and the servers' accounts). The card that asks the person for a key (`secrets-card.ts`) is fetched the first time one is asked for, and `net.ts` the first time a plugin makes a request through it |
 | Which plugins run | [`apps.ts`](../src/kernel/apps.ts), [`catalog.ts`](../src/kernel/catalog.ts), [`catalog-panel.ts`](../src/kernel/catalog-panel.ts), [`switches.ts`](../src/kernel/switches.ts) | An app's linked plugins, installed plugins, and their on/off switches. The workbench's plugins panel (`catalog-panel.ts`) is fetched, and drawn, only while a workbench is open. A plugin whose manifest names a `standIn` (Customize) has that drawn in its place, and starts the first time the person does something there (`remote.ts`). One whose manifest names a `code` file is only its manifest until then: the page adds the rest as it starts the worker (`src/host/plugin-code.ts`), and [`plugin-code.ts`](../src/kernel/plugin-code.ts), itself fetched on first use, reads the two as one where a plugin's source is shown or copied |
 | Plugins' routes | [`routes.ts`](../src/kernel/routes.ts) | Requests for the routes plugins add: the site's, which the service worker passes on, and a space's public ones on its server |
-| The person's own plugins | [`user-plugins.ts`](../src/kernel/user-plugins.ts), [`user-plugin-changes.ts`](../src/kernel/user-plugin-changes.ts), [`authoring.ts`](../src/kernel/authoring.ts), [`panel-commands.ts`](../src/kernel/panel-commands.ts) | Plugins a person (or their agent) adds to an app, or to every app they open, and the help to write them. The core only reads which are on; adding, removing and moving one (`user-plugin-changes.ts`) is fetched the first time one changes, `authoring.ts` when Customize first calls it, and the page's `user:` and `place:` commands (`panel-commands.ts`) the first time one is run |
+| The person's own plugins | [`user-plugins.ts`](../src/kernel/user-plugins.ts), [`user-plugin-changes.ts`](../src/kernel/user-plugin-changes.ts), [`authoring.ts`](../src/kernel/authoring.ts), [`authoring.json`](../src/kernel/authoring.json), [`panel-commands.ts`](../src/kernel/panel-commands.ts) | Plugins a person (or their agent) adds to an app, or to every app they open, and the help to write them. The core only reads which are on; adding, removing and moving one (`user-plugin-changes.ts`) is fetched the first time one changes, `authoring.ts` when Customize first calls it, and the page's `user:` and `place:` commands (`panel-commands.ts`) the first time one is run |
 | Where the person moved things | [`moves.ts`](../src/kernel/moves.ts) | The spots a person moved plugins' views to in an app (Customize's Arrange), used in place of the manifest's |
 | Describing itself | [`reference.ts`](../src/kernel/reference.ts), [`manifest-fields.ts`](../src/kernel/manifest-fields.ts) | The [API reference](api.md), built from the tables the kernel enforces. Fetched when someone asks for the reference |
 | An app's links | [`agents/linked.ts`](../src/kernel/agents/linked.ts) | An app's linked files as plugin sources, and fetching the agent file reader (below) once an app links an agent |
@@ -163,6 +163,7 @@ Beside each `module.ts` is `module.json`, which says what the module adds, the w
 | `messages` | The message types it answers (`kernel.message`) |
 | `doors` | The doors it answers on a space's server (`kernel.door`) |
 | `starts` | `"always"` to start with every kernel, `"space"` to start with a kernel that is for a space, or `"account"` to start with a kernel on a device where the person is signed in to the site. Left out, the module starts when it is first used |
+| `methods` | Its services' methods, by service: each one's `args`, `returns`, `description`, the permission it `needs`, whether it is `reviewed`, and its `params` if agents may call it as a tool. See [Methods in the manifest](#methods-in-the-manifest) |
 | `only` | `"server"` for a module whose every addition only a space's server can use (a door and nothing else, as `acp`). The browser's kernel is built without it, so it costs an app nothing: no manifest in the kernel's file and no file to fetch. Left out, the module is in every kernel |
 
 In the browser the kernel starts with the manifests only. Each listed service has a stand-in in the kernel's table, and each hook's name is the kernel's, so a plugin that needs the service is accepted and nothing else can take the names. The kernel fetches the module's file and runs it the first time:
@@ -170,7 +171,37 @@ In the browser the kernel starts with the manifests only. Each listed service ha
 - a plugin that lists the service in its manifest's `services` is installed (so the module is running, and listening, before the plugin's first line),
 - a plugin calls the service or listens to one of its hooks,
 - the page runs one of its commands or sends one of its messages,
-- or something reads the whole kernel: the API reference, or an agent's tools (the `tools` module offers every service's methods, so it starts them all).
+- or something asks for the API reference, which describes the whole kernel and so starts every module. Nothing else does: no app's first view asks for it.
+
+#### Methods in the manifest
+
+An agent's tools are every service method its plugin may call, so listing them means reading every service's methods, and a module that hasn't started has none to read. Listing tools once started every module to read them: a page with an agent, or one open to outside agents, fetched and ran the whole kernel before its first view. So a module whose methods agents may call describes them in its manifest, where they can be read without running it:
+
+```json
+{
+  "services": ["router"],
+  "hooks": ["router:changed"],
+  "methods": {
+    "router": {
+      "go": {
+        "args": "(path, { replace? }?)",
+        "returns": "true",
+        "needs": "router",
+        "params": [{ "name": "path", "schema": { "type": "string", "description": "The screen, starting with /" } }],
+        "description": "Moves the plugin's tab to another screen without loading the page."
+      }
+    }
+  }
+}
+```
+
+- **The module's code reads its methods from there** (`import { methods as described } from "./module.json"`, then `methods: described.router`), so what is listed before it starts is what it has once it runs. There is one copy, and nothing to keep in step.
+- **The build makes the tool index from the manifests** ([`vite.kernel-modules.ts`](../vite.kernel-modules.ts)): every method that has `params`, of every module the site lists. It is a file of its own, never part of the kernel's, fetched the first time tools are listed ([`std/tools/described.ts`](../std/tools/described.ts)). `tools.list` and the outside module's pairing read a waiting service from it, and a module starts when one of its tools is called, as with any call.
+- **The manifest is held to.** A key the kernel doesn't know, a method without `args`, `returns` or `description`, or a service the manifest doesn't list stops the build. [`tests/checks/tool-index.mjs`](../tests/checks/tool-index.mjs) lists tools before and after every module has started and fails if the two differ (a method with `params` written in a module's code, where no list of tools would find it), and fails if listing tools starts a module.
+- **The core's two services that are fetched when first used**, `authoring` and `net`, are described the same way, in [`src/kernel/authoring.json`](../src/kernel/authoring.json) and [`src/kernel/net.json`](../src/kernel/net.json).
+- **A module that starts with every kernel keeps its methods in its code** (the build refuses `methods` in its manifest): it is never waiting to start, so nothing would read them, and it is part of the kernel's own file, which they would only add to. A module with no method agents may call (no `params`) can keep its methods in its code too.
+
+Whether a method is a tool is still decided method by method: one that needs no permission and has `params` is offered to every agent, so a method like `sync.model` has none.
 
 One module starts with every kernel: `history`. Undo has to hold every write from the first, and a module that started later would list only the writes made after it did, so its manifest says `"starts": "always"`. Because every app runs it, the build puts it in the kernel's own file: as a file of its own it saved no app a byte, and every first visit waited a round trip for it after the kernel arrived. A module earns `"always"` only when starting late would lose something, never to save a fetch, and each one is weight every app carries.
 
@@ -208,7 +239,7 @@ A module keeps the promise any Cordis plugin keeps. Everything it adds goes thro
 | `schedule` | [`std/schedule/module.ts`](../std/schedule/module.ts) | The `schedule` service behind `ctx.schedule`: keeps plugins' jobs and wakes them, even a sleeping space |
 | `share` | [`std/share/module.ts`](../std/share/module.ts) | The `share` service: sharing out with the system's share sheet, and sharing in to an app installed as a share target |
 | `spaces` | [`std/spaces/module.ts`](../std/spaces/module.ts), with [`hub.ts`](../std/spaces/hub.ts), [`device.ts`](../std/spaces/device.ts), [`server-apps.ts`](../std/spaces/server-apps.ts), [`plugins.ts`](../std/spaces/plugins.ts), [`made-apps.ts`](../std/spaces/made-apps.ts), the device side in [`on-device.ts`](../std/spaces/on-device.ts) (loaded only in a kernel for a space), [`reviews.ts`](../std/spaces/reviews.ts) and [`service.ts`](../std/spaces/service.ts) | Spaces: a device's sync with its space and the space's side of it, the server plugins of the apps members open, space plugins (shared to members' browsers), made apps members share (each accepted on a review before it runs), reviews a space's server asks members' devices to show, and the `sync` service. It answers `sync` messages (`kernel.message`) and lends the core what a space adds (`kernel.space`): a site without it keeps no spaces |
-| `tools` | [`std/tools/module.ts`](../std/tools/module.ts) | The `tools` service: reads the whole API reference to offer a plugin's service methods to a model as tools |
+| `tools` | [`std/tools/module.ts`](../std/tools/module.ts) | The `tools` service: offers a plugin's service methods to a model as tools, reading a service that hasn't started from the tool index, so listing starts none |
 | `transfer` | [`std/transfer/module.ts`](../std/transfer/module.ts), [`std/transfer/csv.ts`](../std/transfer/csv.ts) | The `transfer` service: import and export, reviewed once for the whole file |
 
 ### Saying which services a plugin needs

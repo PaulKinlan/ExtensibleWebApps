@@ -23,12 +23,15 @@ import { grants } from "../../src/kernel/gate";
 import { hooks } from "../../src/kernel/hooks";
 import type { Host } from "../../src/kernel/hosts";
 import type { ModuleKernel } from "../../src/kernel/modules";
-import { callService, type MethodDoc, type Param } from "../../src/kernel/remote";
+import { callService, type Param } from "../../src/kernel/remote";
 import { allowed } from "../../src/kernel/review";
 import { validate, type Schema } from "../../src/kernel/schema";
 import { record } from "../../src/kernel/trace";
 import type { RouteRequest, RouteResponse } from "../../src/kernel/routes";
 import type { Tool } from "../tools/module";
+// A door's tools are listed as soon as it opens, so the tool index comes with this module's own file (the page is
+// hinted to ask for both as it arrives), and the tools module's own fetch of it (std/tools/described.ts) is answered at once.
+import index from "virtual:tool-index";
 import { CALLS_PER_HOUR, MCP_VERSION, REVIEW_WAIT_MS, type McpAnswer } from "./module";
 
 const SESSION_ID = /^[0-9a-f]{32}$/;
@@ -138,7 +141,7 @@ export function createLiveTabMcp(
   kernel: ModuleKernel,
   extraTabTools: (tab: string, dispatch: { trace?: string }) => Promise<Entry[]>,
 ) {
-  const { root, hosts, remote, reviews, appIn, whole } = kernel;
+  const { root, hosts, remote, reviews, appIn } = kernel;
   const active = new Map<string, LiveConnection>();
 
   const tabFrom = (instance: string): string => {
@@ -150,7 +153,6 @@ export function createLiveTabMcp(
 
   async function entriesFor(tab: string, dispatch: { trace?: string }): Promise<Entry[]> {
     const caller = `live-mcp@${tab}`;
-    await whole();
     const collections = new Map<string, Collection>();
     if (remote.services.data) {
       for (const c of ((await remote.services.data.call(caller, "collections", [], dispatch)) ?? []) as Collection[]) {
@@ -160,7 +162,8 @@ export function createLiveTabMcp(
     const entries: Entry[] = [];
     for (const [service, provider] of Object.entries(remote.services)) {
       if (!LIVE_SERVICES.has(service)) continue;
-      for (const [method, doc] of Object.entries(provider.methods) as [string, MethodDoc][]) {
+      // A service that hasn't started is read from the tool index (std/tools/described.ts), so pairing starts none.
+      for (const [method, doc] of Object.entries(provider.load ? (Object.hasOwn(index, service) ? index[service] : {}) : provider.methods)) {
         if (!doc.params) continue;
         const review = doc.reviewed ? " The person reviews this on screen first, so give a clear reason where asked." : "";
         const add = (name: string, params: Param[], fixed: Record<string, unknown>, about = "") => {

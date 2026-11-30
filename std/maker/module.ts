@@ -43,7 +43,7 @@
 import { diffLines, trim } from "../../src/kernel/diff";
 import { capabilities, grants } from "../../src/kernel/gate";
 import { readManifest } from "../../src/kernel/manifest";
-import type { Param, ServiceProvider } from "../../src/kernel/remote";
+import type { ServiceProvider } from "../../src/kernel/remote";
 import { recent, record } from "../../src/kernel/trace";
 import { COMPONENTS, DROPPED_WITH_CONTENT, ELEMENTS, ELEMENT_ATTRIBUTES, GLOBAL_ATTRIBUTES, INPUT_TYPES } from "../../src/shared/html";
 import { SVG_ATTRIBUTES } from "../../src/shared/svg";
@@ -52,6 +52,7 @@ import { DEFAULT_RUNNER, runnerName } from "../../src/shared/agent-runner";
 import { env } from "../../src/kernel/env";
 import { service, type MadeAppsSeam, type ModuleKernel } from "../../src/kernel/modules";
 import { APP_NAME, FILE_NAME, appUrl, pageParts, pageProblems } from "../../sw/made-page.js";
+import { methods as described } from "./module.json";
 
 /** Where made apps and their versions are kept in the data folder. `made` is one of the platform's folders (paths.ts), so no plugin can write there itself. */
 const APPS = "made/apps";
@@ -73,8 +74,6 @@ type Problem = { level: "error" | "warning"; file: string; line?: number; messag
 
 const base = (instance: string) => instance.split("@")[0];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const app = (name: Param["schema"] = {}): Param => ({ name: "app", schema: { type: "string", description: "The app's name, as in its address /apps/<name>/: lowercase letters, digits and dashes", ...name } });
-const file: Param = { name: "file", schema: { type: "string", description: "A file of the app: app.html, a plugin such as library.js, or a template such as library.html" } };
 
 function checkName(name: unknown): string {
   if (typeof name !== "string" || !APP_NAME.test(name)) throw new Error(`${String(name)} isn't an app name: use lowercase letters, digits and dashes, starting with a letter`);
@@ -576,145 +575,10 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
     return done;
   }
 
-  const fileList: Param = {
-    name: "files",
-    schema: {
-      type: "array",
-      description: "The files to write, each whole: app.html, plugins (.js) and their templates (.html)",
-      items: { type: "object", properties: { name: { type: "string" }, text: { type: "string" } }, required: ["name", "text"] },
-    },
-  };
-  const note: Param = { name: "note", schema: { type: "string", description: "What this change does, for the person's review card and the file's history" }, optional: true };
-
   return {
     description: "Apps a person makes in the browser, kept on their device and served at /apps/<name>/: their files, saved after a review, each file's earlier versions, and checks of an app as written and as it runs.",
-    methods: {
-      list: { args: "()", returns: "[{ name, title, url, files }]", needs: "apps:read", description: "The apps the person has made.", params: [] },
-      read: { args: "(app, file)", returns: "the file's text", needs: "apps:read", description: "One file of a made app, as it is now.", params: [app(), file] },
-      save: {
-        args: "(app, files, note?)",
-        returns: "{ ok, url, saved, versions, problems } or { ok: false, error, problems? }",
-        needs: "apps:make",
-        reviewed: true,
-        description: "Writes files of a made app, or makes a new one (its first save must hold app.html), once the person accepts one review that shows every change. Returns the checks of the app as saved.",
-        params: [app(), fileList, note],
-      },
-      remove: {
-        args: "(app, file?)",
-        returns: "{ ok } or { ok: false, error }",
-        needs: "apps:make",
-        reviewed: true,
-        description: "Removes one file of a made app, or with no file the whole app, once the person accepts. Its history is kept.",
-        params: [app(), { ...file, optional: true }],
-      },
-      history: { args: "(app, file)", returns: "[{ version, at, by, note, removed? }]", needs: "apps:read", description: "The versions of one file of a made app, oldest first.", params: [app(), file] },
-      version: { args: "(app, file, version)", returns: "the file's text at that version", needs: "apps:read", description: "One earlier version of a file.", params: [app(), file, { name: "version", schema: { type: "integer" } }] },
-      restore: {
-        args: "(app, file, version)",
-        returns: "{ ok, versions } or { ok: false, error }",
-        needs: "apps:make",
-        reviewed: true,
-        description: "Puts an earlier version of a file back, once the person accepts. It becomes the newest version, so it can be undone the same way.",
-        params: [app(), file, { name: "version", schema: { type: "integer" } }],
-      },
-      saveToFolder: {
-        args: "(app)",
-        returns: "{ ok, folder, files } or { ok: false, error }",
-        needs: "apps:read",
-        description: "Writes a copy of the app's files into a folder the person picks on their disk (call it right after they click), replacing files there with the same names. The copy is a plain app folder: open it again with openFolder, here or on another device, or check it in a checkout with npm run check.",
-        params: [app()],
-      },
-      openFolder: {
-        args: "(app?)",
-        returns: "{ ok, app, url, saved, problems, skipped? } or { ok: false, error }",
-        needs: "apps:make",
-        reviewed: true,
-        description: "Reads an app's files from a folder the person picks (call it right after they click): app.html and the plugins, templates, styles and agents beside it. Saves them as the made app named app, or after the folder, once the person accepts one review. Other files are skipped.",
-        params: [{ ...app({ description: "The app to save it as; the folder's name if not given" }), optional: true }],
-      },
-      shared: {
-        args: "()",
-        returns: "{ space, offline?, apps: [{ name, title, files, by, at, url, state }] }",
-        needs: "apps:read",
-        description: "In a space: the apps its members shared with it. state is new (not accepted here), changed (a newer version than the one accepted here), same, or clash (an app of that name here that didn't come from the space). space is false outside a space.",
-        params: [],
-      },
-      share: {
-        args: "(app)",
-        returns: "{ ok, url } or { ok: false, error }",
-        needs: "apps:make",
-        reviewed: true,
-        description: "In a space: shares a made app with its members, once the person accepts. Each sees it in their apps and runs it once they accept its files; sharing it again sends them the new version the same way.",
-        params: [app()],
-      },
-      accept: {
-        args: "(app)",
-        returns: "the same as save",
-        needs: "apps:make",
-        reviewed: true,
-        description: "In a space: saves an app a member shared as a made app here, or its newer version, once the person accepts one review that shows its files.",
-        params: [app()],
-      },
-      ownApps: {
-        args: "()",
-        returns: "[{ name, title, here }]",
-        needs: "apps:read",
-        description: "In a space: the apps the person made outside it on this device (at /new/), to copy one in. here is true when an app of that name is in the space already. Empty outside a space.",
-        params: [],
-      },
-      copyIn: {
-        args: "(app)",
-        returns: "the same as save",
-        needs: "apps:make",
-        reviewed: true,
-        description: "In a space: copies one of the person's own apps (made outside it, on this device) in, as a made app in the space, once they accept one review. It can then be shared with the space's members.",
-        params: [app()],
-      },
-      link: {
-        args: "(app)",
-        returns: "{ ok, url, length, files, via? } or { ok: false, error }",
-        needs: "apps:read",
-        description: "Makes a link that is the app: its files and none of its data, packed into the address, so nothing is kept on the site. Hands it to the system's share sheet, or copies it (via says which; call it right after the person clicks). Whoever opens it gets the app as their own, after a review.",
-        params: [app()],
-      },
-      linked: {
-        args: "()",
-        returns: "{ name, title, files, here } or { error }, or null",
-        needs: "apps:read",
-        description: "The app the caller's tab was opened with a link to (link), before anything is added: the name it would get here, its title and its files' names. here is true when the person has this very app already. null when the address carries none.",
-        params: [],
-      },
-      takeLink: {
-        args: "()",
-        returns: "the same as save, with app",
-        needs: "apps:make",
-        reviewed: true,
-        description: "Adds the app in the tab's link to the person's own apps, once they accept one review that shows every file, as any save. It never replaces an app they have: one of the same name gets the next free name. The link then leaves the address.",
-        params: [],
-      },
-      dropLink: {
-        args: "()",
-        returns: "{ ok }",
-        needs: "apps:read",
-        description: "Takes the app out of the tab's address without adding it.",
-        params: [],
-      },
-      unshare: {
-        args: "(app)",
-        returns: "{ ok } or { ok: false, error }",
-        needs: "apps:make",
-        reviewed: true,
-        description: "In a space: stops sharing an app, once the person accepts. Members who accepted it keep their copy.",
-        params: [app()],
-      },
-      check: {
-        args: "(app)",
-        returns: "{ ok, ran, problems: [{ level, file, line?, message }], plugins }",
-        needs: "apps:read",
-        description: "Checks a made app's files as the kernel will read them, then, if it is open (its preview reloads), what went wrong as it ran. ran is false if it isn't open anywhere. ok is true when there are no errors.",
-        params: [app()],
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.maker,
     capability: (method) => (["save", "remove", "restore", "openFolder", "share", "accept", "unshare", "copyIn", "takeLink"].includes(method) ? "apps:make" : "apps:read"),
     call: async (instance, method, args, dispatch) => {
       loadChecks().catch(() => {});

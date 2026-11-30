@@ -43,10 +43,23 @@ async function getKernelBundle(platform, ownKernel) {
     name: "ewa-in-memory-kernel",
     setup(b) {
       b.onResolve({ filter: /^virtual:kernel-modules$/ }, () => ({ path: "virtual:kernel-modules", namespace: "virtual" }));
-      b.onLoad({ filter: /.*/, namespace: "virtual" }, () => {
+      // The tool index, as the build makes it (toolIndex in vite.kernel-modules.ts): the methods agents may call of
+      // every service that waits to start, from the manifests, so a test's list of tools starts no module either.
+      b.onResolve({ filter: /^virtual:tool-index$/ }, () => ({ path: "virtual:tool-index", namespace: "virtual" }));
+      b.onLoad({ filter: /^virtual:tool-index$/, namespace: "virtual" }, () => {
+        const described = [
+          ...["authoring", "net"].map((n) => JSON.parse(readFileSync(resolve(platform, "src/kernel", `${n}.json`), "utf8")).methods),
+          ...activeModules.map((n) => JSON.parse(readFileSync(resolve(platform, "std", n, "module.json"), "utf8")).methods ?? {}),
+        ];
+        const tools = (methods) => Object.fromEntries(Object.entries(methods).filter(([, doc]) => doc.params));
+        const index = Object.fromEntries(described.flatMap((services) => Object.entries(services).map(([service, methods]) => [service, tools(methods)])));
+        return { contents: `export default ${JSON.stringify(index)};`, loader: "js" };
+      });
+      b.onLoad({ filter: /^virtual:kernel-modules$/, namespace: "virtual" }, () => {
         const imports = activeModules.map((n, i) => `import m${i} from ${JSON.stringify(resolve(platform, "std", n, "module.ts"))};`);
         const entries = activeModules.map((n, i) => {
-          const manifest = JSON.parse(readFileSync(resolve(platform, "std", n, "module.json"), "utf8"));
+          // What the module adds; how its methods read is the module's own to import.
+          const { methods: _described, ...manifest } = JSON.parse(readFileSync(resolve(platform, "std", n, "module.json"), "utf8"));
           return `{ name: ${JSON.stringify(n)}, manifest: ${JSON.stringify(manifest)}, module: m${i} }`;
         });
         return {

@@ -19,6 +19,7 @@
 import type { Host } from "../../src/kernel/hosts";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
+import { methods as described } from "./module.json";
 
 /** The screen a manifest's file_handlers action names. */
 const SCREEN = "/open";
@@ -70,15 +71,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "Files opened with the app, when it is installed and its manifest has file_handlers: what each is, and a text file's text.",
-    methods: {
-      take: {
-        args: "()",
-        returns: "[{ name, type, size, lastModified, text? }]",
-        needs: "launch",
-        params: [],
-        description: "The files opened with the plugin's tab, once: they are gone after, and the tab moves back to the app's own address. text is there for a text file (text/*, JSON, CSV, Markdown) of at most 5 MB. An empty list when nothing is waiting.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.launch,
     capability: () => "launch",
     call: async (instance, method, _args, dispatch) => {
       if (method !== "take") throw new Error(`launch.${method} is not a method`);

@@ -32,10 +32,11 @@ import type { ServiceProvider } from "../../src/kernel/remote";
 import type { Dispatch } from "../../src/shared/protocol";
 import { env } from "../../src/kernel/env";
 import { record } from "../../src/kernel/trace";
+import { methods as described } from "./module.json";
 
 const MAX_TITLE = 120;
 const MAX_BODY = 400;
-/** Notifications one plugin may show in a minute, so a plugin in a loop can't flood the person's screen. */
+/** Notifications one plugin may show in a minute, so a plugin in a loop can't flood the person's screen. module.json says the number too, in `show`'s description. */
 const PER_MINUTE = 6;
 
 const make = (kernel: ModuleKernel): ServiceProvider => {
@@ -75,32 +76,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "The operating system's notifications: tell the person something while they are away from the app.",
-    methods: {
-      state: { args: "()", params: [], returns: "\"granted\", \"denied\", \"default\" or \"unsupported\"", needs: "notify", description: "Whether the person allowed this site's notifications: \"default\" means they haven't been asked yet." },
-      request: { args: "()", params: [], returns: "\"granted\", \"denied\", \"default\" or \"unsupported\"", needs: "notify", description: "Asks the person to allow notifications (call it right after a click in the app, from a button they pressed for it). The browser remembers the answer." },
-      show: {
-        args: "({ title, body?, tag?, always?, to? })",
-        params: [
-          {
-            name: "note",
-            schema: {
-              type: "object",
-              properties: {
-                title: { type: "string", description: "What happened, in a few words" },
-                body: { type: "string", description: "A sentence more" },
-                tag: { type: "string", description: "A notification with the same tag replaces this one" },
-                always: { type: "boolean", description: "Show it even while the person is looking at the app" },
-                to: { type: "array", description: "On a space's server: the ids of the members to tell (sync.members() has them). Left out, every member is told" },
-              },
-              required: ["title"],
-            },
-          },
-        ],
-        returns: "true if it was shown",
-        needs: "notify",
-        description: `Shows a notification from one tab with the plugin's app open, when nobody is looking at the app (or \`always\`). False if the person hasn't allowed notifications, or is looking. At most ${PER_MINUTE} a minute for each plugin. From a plugin on a space's server, it is sent to the members' devices instead and arrives with every tab closed: true if it was sent to at least one device (each member turns notifications on for a device on their account page).`,
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.notify,
     capability: () => "notify",
     async call(instance, method, args, dispatch) {
       switch (method) {

@@ -9,6 +9,7 @@
     "skipLibCheck": true,
     "allowJs": true,
     "allowImportingTsExtensions": true,
+    "resolveJsonModule": false,
     "types": ["vite/client"]
   },
   "include": ["src", "elements", "std/*/module.ts"],

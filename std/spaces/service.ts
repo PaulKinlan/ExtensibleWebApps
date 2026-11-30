@@ -33,9 +33,10 @@ import type { ServiceProvider } from "../../src/kernel/remote";
 import type { SyncToDevice } from "../../src/shared/sync";
 import { clientBlobs, type SpaceBlobs } from "./blobs";
 import { checkTopic, LIVE_HOOK, type LiveSpace } from "./live";
-import { askSpace, READS } from "./reflect";
+import { askSpace } from "./reflect";
 import { allowed, type Rules } from "./rules";
 import { thisDevice } from "./this-device";
+import { methods as described } from "./module.json";
 
 export default ({ root, store, collections, hook, cleanup, remote, reviewed }: ModuleKernel, space: { live?: LiveSpace; blobs?: SpaceBlobs } = {}): ServiceProvider => {
   hook("sync:live", LIVE_HOOK);
@@ -160,112 +161,9 @@ export default ({ root, store, collections, hook, cleanup, remote, reviewed }: M
 
   return {
     description: "How a page in a space stands with it, the drafts it kept when someone else changed a record first, and content-addressed blobs synced across the space.",
-    methods: {
-      state: {
-        args: "()",
-        returns: "{ space: null } or { space, member?, role?, owner?, connected, pending, drafts }",
-        needs: "sync",
-        params: [],
-        description: "Whether this page keeps a copy of a space, who it is signed in as there (`member`, once the space has said) and what they may do (`role`: \"owner\", \"editor\", or \"reader\", who can see the space but not change it; `owner` is the owner's name, to say whom to ask), whether it reaches the space now, how many changes wait to be sent, and its drafts. A draft is `{ ref, collection, title, id, label?, mine, why, at }`: mine is the record as this device had made it (null for a delete).",
-      },
-      members: {
-        args: "()",
-        returns: "{ space, you?, members: [{ id, name }] }",
-        needs: "members",
-        params: [],
-        description: "The space's members, each with the name on their account, and which of them this page is signed in as (`you`). A change's `by` and data:changed's `by` are a member's id: show the name from here. Outside a space, `space` is null and the list is empty.",
-      },
-      may: {
-        args: "(collection, id?)",
-        returns: "{ add, change, remove, why? }",
-        needs: "members",
-        params: [
-          { name: "collection", schema: { type: "string", description: "The collection's name" } },
-          { name: "id", optional: true, schema: { type: "string", description: "A record's id, to ask about that record: under an \"author\" rule only whoever added it may change it" } },
-        ],
-        description: "Whether the person signed in here may add to a collection, and change or remove a record of it, in this space: from their role (a reader changes nothing) and the collection's `rules` in its plugin's manifest. For showing a form or a button only to those who can use it, with `why` to say when they can't. The space's server decides again on every change. All true outside a space.",
-      },
-      keep: {
-        args: "(ref)",
-        returns: "{ ok } or { ok: false, error }",
-        needs: "sync",
-        params: [{ name: "ref", schema: { type: "string", description: "The draft's ref, from state()" } }],
-        description: "Makes a draft the record again, with no review, as a new change sent to the space. data:beforeWrite listeners can still stop it.",
-      },
-      putBlob: {
-        args: "(data, mediaType?)",
-        returns: "{ hash, size, mediaType }",
-        needs: "sync",
-        params: [
-          { name: "data", schema: { description: "Binary bytes (Uint8Array, ArrayBuffer or Blob), a data URL, or a UTF-8 string, up to 2 MB" } },
-          { name: "mediaType", optional: true, schema: { type: "string", description: "MIME type, such as image/png or audio/webm" } },
-        ],
-        description: "Stores a content-addressed binary or media blob under sync/blobs/<sha256> (capped at 2 MB per blob and 32 MB per space) and syncs it with the space. Plugins with `sync` or `files` permission may call this.",
-      },
-      getBlob: {
-        args: "(hash)",
-        returns: "{ data, mediaType } or null",
-        needs: "sync",
-        params: [{ name: "hash", schema: { type: "string", description: "The 64-character SHA-256 hex digest returned by putBlob" } }],
-        description: "Reads a content-addressed blob by its SHA-256 hash from local storage or the space, returning `{ data, mediaType }` (`data` is a `Uint8Array`) or `null` if unknown. Plugins with `sync` or `files` permission may call this.",
-      },
-      reflect: {
-        args: "(method, id?)",
-        returns: "what the space's reflect.<method>() returns",
-        needs: "reflect:read",
-        params: [
-          { name: "method", schema: { type: "string", enum: READS, description: "One of the reflect service's methods: snapshot, plugins, hooks, workers, tabs or source" } },
-          { name: "id", optional: true, schema: { type: "string", description: "For source: the plugin's id" } },
-        ],
-        description: "For debuggers: asks the space's own kernel, on its server, what its reflect service says (its server plugins, their permissions, hooks and workers, and the members' devices connected, each with its member). A snapshot also lists `shared`: the plugins members share, which the space keeps but never runs ({ app, id, by?, at }); source reads theirs too. Read only, like reflect. Fails outside a space, or while this page can't reach it.",
-      },
-      live: {
-        args: "(topic, value, device?)",
-        returns: "{ sent } (on a server, { sent, reached })",
-        needs: "live",
-        quiet: true,
-        params: [
-          { name: "topic", schema: { type: "string", description: "What it's about: lowercase letters, digits and dashes, such as a game's name" } },
-          { name: "value", schema: { description: "Anything JSON: a move, a frame. A device's is at most 4,000 characters of JSON, the space's 64,000" } },
-          { name: "device", optional: true, schema: { type: "string", description: "On the space's server: only this device, as sync:live named it" } },
-        ],
-        description:
-          "Sends a live message, kept nowhere: from a page in a space, to the space's server plugins, which hear it as sync:live with the member and device it came from; from a server plugin, to every device that has said something on the topic (or only `device`), whose plugins hear it as sync:live. For moves and frames of a game played together, cursors, presence. A device may send 60 a second. Fails outside a space, or while the page can't reach it.",
-      },
-      trace: {
-        args: "(on)",
-        returns: "{ on }",
-        needs: "reflect:read",
-        params: [{ name: "on", schema: { type: "boolean", description: "true to start hearing the space's trace, false to stop" } }],
-        description: "For debuggers: streams the trace of the space's own kernel, on its server, to this device as it happens: the sync:trace hook carries each batch, starting with a few hundred events from before. Stops when no plugin that asked is running. Fails outside a space, or while this page can't reach it.",
-      },
-      model: {
-        args: "()",
-        returns: "{ space: null } or { space, set: false } or { space, set, model, vendor, byName, yours, asked, daily, refused? }",
-        // No `params`: with them, a method that needs no permission would be a tool every agent is handed (std/tools).
-        description: "Whether the space holds a model key for its members (its owner gives one on their account page): which model it is for, the name of who gave it and pays (`byName`), whether that is you (`yours`), and how many of the day's questions you have asked. Never the key, which stays on the space's server. Outside a space, `space` is null. Needs no permission.",
-      },
-      ask: {
-        args: "(request)",
-        returns: "what llm.complete returns, or { models, tiers } for { models: true }",
-        needs: "space-model",
-        params: [{ name: "request", schema: { type: "object", description: "A request as llm.complete takes it ({ messages, system?, tools?, schema?, model?, maxTokens? }), or { models: true } for the models the key can use" } }],
-        description: "Asks a language model on the key the space holds for its members: the request goes to the space's server, which asks the vendor with the key and sends back only the answer. The person is first shown whose key pays, once they allow it for good. What /std/llm/space.js uses to be a provider for llm: other plugins ask through llm. Fails outside a space, when the space has no key, or past a member's questions for the day.",
-      },
-      role: {
-        args: "()",
-        returns: "{ space: null } or { space, role?, owner? }",
-        // No `params`, as for model().
-        description: "What the person signed in here may do in this space: `role` is \"owner\", \"editor\", or \"reader\" (who sees the space but can't change it), once the space has said, and `owner` the owner's name, to say whom to ask. For saying so before they try. Outside a space, `space` is null. Needs no permission.",
-      },
-      dismiss: {
-        args: "(ref)",
-        returns: "{ ok }",
-        needs: "sync",
-        params: [{ name: "ref", schema: { type: "string", description: "The draft's ref, from state()" } }],
-        description: "Lets a draft go: the record stays as the space has it.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    // `model` and `role` have no `params` there: with them, a method that needs no permission would be a tool every agent is handed (std/tools).
+    methods: described.sync,
     capability: (method) =>
       method === "putBlob" || method === "getBlob" || method === "model" || method === "role"
         ? undefined

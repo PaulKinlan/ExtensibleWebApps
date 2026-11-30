@@ -24,6 +24,7 @@
 import type { Host } from "../../src/kernel/hosts";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
+import { methods as described } from "./module.json";
 
 /** What a share carries: any of a title, some text and a link. */
 interface Shared {
@@ -83,22 +84,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "Sharing a link or text out through the system's share sheet, and having what is shared to the app when it is installed as a share target.",
-    methods: {
-      send: {
-        args: "({ title?, text?, url? })",
-        returns: "{ ok, via: \"share\" | \"clipboard\" } or { ok: false, cancelled?, error? }",
-        needs: "share",
-        params: [{ name: "share", schema: { type: "object", description: "What to share: a title, some text and a link, any of them. A link may be a screen of the app, such as book/42." } }],
-        description: "Opens the system's share sheet with a link or some text, or copies it where there is none. Only right after the person clicks, as the browser asks.",
-      },
-      take: {
-        args: "()",
-        returns: "{ title?, text?, url? } or null",
-        needs: "share",
-        params: [],
-        description: "What was shared to the plugin's tab, once: it is gone after, and the tab moves back to the app's own address. null when nothing is waiting.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.share,
     capability: () => "share",
     call: async (instance, method, args, dispatch) => {
       if (method === "take") {

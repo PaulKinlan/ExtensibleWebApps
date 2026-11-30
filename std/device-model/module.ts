@@ -22,6 +22,7 @@ import type { Host } from "../../src/kernel/hosts";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
 import type { Dispatch } from "../../src/shared/protocol";
+import { methods as described } from "./module.json";
 
 /** The most text in one request: far more than the model reads at once, and well under what a message to a tab may carry. */
 const MAX = 400_000;
@@ -39,34 +40,9 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "The language model the browser carries itself (Chrome's built-in model): no key, and nothing leaves the device. Most plugins ask through llm instead.",
-    methods: {
-      state: {
-        args: "()",
-        // No `params`: with them, a method that needs no permission would be a tool every agent is handed (std/tools).
-        returns: '{ state: "available" | "downloadable" | "downloading" | "unavailable", progress }',
-        description: "Whether this browser has a model of its own, which any plugin may ask (a list of plugins leaves out the ones that need a model the browser hasn't got). downloadable: it can have one, after a download of several GB that the first prompt() starts. progress is how much of a download has arrived, 0 to 1.",
-      },
-      prompt: {
-        args: "({ system?, turns: [{ role, content }], schema? })",
-        params: [
-          {
-            name: "request",
-            schema: {
-              type: "object",
-              properties: {
-                system: { type: "string", description: "What the model is told before the conversation" },
-                turns: { type: "array", description: "The conversation: { role: \"user\" | \"assistant\", content }, ending with the person's turn" },
-                schema: { type: "object", description: "A JSON Schema the answer is held to" },
-              },
-              required: ["turns"],
-            },
-          },
-        ],
-        returns: "{ text, input, output }",
-        needs: "device-model",
-        description: "Asks the browser's model. input and output are the tokens the request and the answer took, as near as the browser says. While the model is still downloading, the error says how far it has got.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    // `state` has no `params` there: with them, a method that needs no permission would be a tool every agent is handed (std/tools).
+    methods: described["device-model"],
     capability: (method) => (method === "state" ? undefined : "device-model"),
     async call(instance, method, args, dispatch) {
       const host = tabFor(instance, dispatch);

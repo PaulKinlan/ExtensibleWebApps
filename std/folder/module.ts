@@ -30,6 +30,7 @@
 import { service, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
 import type { Dispatch } from "../../src/shared/protocol";
+import { methods as described } from "./module.json";
 
 const DB = "ewa-folder";
 /** Where the one folder for the whole profile was kept, before each app had its own. */
@@ -310,46 +311,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
   return {
     description:
       "A folder of files the person works on, such as a Hugo site: one they picked on their disk, or a private folder in the browser until they do. Paths are relative, with /, and never reach .git or .env files.",
-    methods: {
-      about: { args: "()", params: [], returns: "{ name, picked, allowed }", needs: "folder:read", description: "The folder's name, whether the person picked it (or it is the private one), and whether the browser lets it be used now." },
-      list: { args: "(prefix?)", params: [{ name: "prefix", schema: { type: "string", description: "A folder, such as content/posts; leave out for every file" }, optional: true }], returns: "[path]", needs: "folder:read", description: "Every file's path under prefix (all of them if left out), sorted, at most 5000. Hidden files, node_modules, public, resources and dist are left out." },
-      entries: { args: "(path?)", params: [{ name: "path", schema: { type: "string", description: "A folder; leave out for the top" }, optional: true }], returns: "[{ name, kind }] or null", needs: "folder:read", description: "What is in one folder (the top if left out): each file's and folder's name, and kind \"file\" or \"directory\", folders first. null if there is no such folder. Hidden names are left out." },
-      read: { args: "(path)", params: [{ name: "path", schema: { type: "string", description: "Relative to the folder, with /" } }], returns: "text or null", needs: "folder:read", description: "A file's text, or null if there is no such file. At most 5 MB." },
-      write: { args: "(path, text)", params: [{ name: "path", schema: { type: "string", description: "Relative to the folder, with /" } }, { name: "text", schema: { type: "string", description: "The file's whole text" } }], returns: "{ ok, path }", needs: "folder:write", description: "Writes a file, making its folders. For the plugin that keeps the folder's files: it doesn't ask the person." },
-      writeData: {
-        args: "(path, dataUrl)",
-        params: [
-          { name: "path", schema: { type: "string", description: "Relative to the folder, with /" } },
-          { name: "dataUrl", schema: { type: "string", description: "The file's bytes, as a base64 data: URL" } },
-        ],
-        returns: "{ ok, path }",
-        needs: "folder:write",
-        description: "Writes a file that isn't text, such as an image the person dropped or a sound, from a data: URL; at most 32 MB. As write, it doesn't ask the person.",
-      },
-      readData: {
-        args: "(path)",
-        params: [{ name: "path", schema: { type: "string", description: "Relative to the folder, with /" } }],
-        returns: "dataUrl or null",
-        needs: "folder:read",
-        description: "A file that isn't text, such as a sound or an image, as a base64 data: URL (its type from its extension), or null if there is no such file. At most 32 MB.",
-      },
-      exists: { args: "(path)", params: [{ name: "path", schema: { type: "string", description: "Relative to the folder, with /" } }], returns: "true or false", needs: "folder:read", description: "Whether there is a file at path, whatever is in it (an image, say)." },
-      propose: {
-        args: "(path, text, reason)",
-        params: [
-          { name: "path", schema: { type: "string", description: "Relative to the folder, with /" } },
-          { name: "text", schema: { type: "string", description: "The file's whole new text" } },
-          { name: "reason", schema: { type: "string", description: "Why, for the person reviewing it" } },
-        ],
-        returns: "{ ok, path, outcome } or { ok, unchanged }",
-        needs: "folder:propose",
-        reviewed: true,
-        description: "Asks the person to let a file be written: they see the change as a diff, with the reason, and allow it once, always for this plugin, or not. Fails if they decline or nobody answers.",
-      },
-      choose: { args: "()", returns: "{ name } or null", needs: "folder:choose", description: "Asks the person to pick a folder on their disk (right after a click in the app). null if they cancel. The files are left where they are." },
-      allow: { args: "()", returns: "{ name, allowed }", needs: "folder:choose", description: "Asks the browser to let the picked folder be used again, after a reload (right after a click)." },
-      forget: { args: "()", returns: "true", needs: "folder:choose", description: "Goes back to the private folder. The picked folder's files are left as they are." },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.folder,
     capability: (method) => (method === "write" || method === "writeData" ? "folder:write" : method === "propose" ? "folder:propose" : method === "choose" || method === "allow" || method === "forget" ? "folder:choose" : "folder:read"),
     async call(plugin, method, args, dispatch) {
       const app = appOf(plugin, dispatch);
