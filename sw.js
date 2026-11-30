@@ -187,7 +187,8 @@ const KEPT = { ignoreVary: true };
  */
 async function cached(request, event) {
   // Already being fetched for the page that is now asking (`ahead`): the one fetch answers both.
-  const early = request.method === "GET" && request.mode !== "navigate" ? coming.get(request.url) : undefined;
+  // (Not for a request that wants the server's copy now: a fetch begun for the page may hold the kept one.)
+  const early = request.method === "GET" && request.mode !== "navigate" && request.cache !== "reload" ? coming.get(request.url) : undefined;
   if (early) {
     const response = await early.then((r) => r.clone(), () => undefined);
     if (response) return response;

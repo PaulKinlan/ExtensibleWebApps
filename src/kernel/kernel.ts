@@ -417,7 +417,7 @@ const kernelModules = loadModules(modules, parts, services, commands, doors, (na
     for (const host of hosts.list) {
       const at = addresses.get(host.tab);
       // One whose app is still opening has only said where it opens: the router keeps that, and raises nothing yet.
-      if (at?.opening) root.emit("internal/screen", host, at.path, at.query);
+      if (at?.opening) root.emit("internal/screen", host, at.path, at.query, at.at);
       else if (at) root.emit("internal/url", host, at.path, at.query, openApps.get(host.tab)?.app, at.at);
     }
   },

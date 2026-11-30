@@ -16,6 +16,7 @@
 // Two deploys, here, are one built site reached through a relay that, from a moment on, answers the changed
 // plugins and the list that goes with them: what the second deploy of a site would serve at the same addresses.
 // The site is at a name that isn't this machine's, as a visitor's would be, so the worker keeps files first.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { integrityOf } from "../../scripts/packages.mjs";
@@ -27,13 +28,24 @@ const INDEX = "/packages/index.json";
 const PLUGIN = "/packages/clock/clock.js";
 const MODEL = "/std/llm/openai-compatible.js";
 const MARK = "\n// Changed by the second deploy.\n";
+/** A plugin with a file beside it, which the second deploy gives another name. */
+const WITH_FILE = "/std/hook-tracer.js";
+const BESIDE = ["hook-tracer.html", "hook-tracer-view.html"];
 
 export default async function ({ check, context, URL, errors }) {
   const target = new globalThis.URL(URL);
   const first = JSON.parse(readFileSync(new globalThis.URL(`dist${INDEX}`, ROOT), "utf8"));
   // The second deploy: both plugins' files changed, and the list says so.
   const changed = Object.fromEntries([PLUGIN, MODEL].map((path) => [path, readFileSync(new globalThis.URL(`.${path}`, ROOT), "utf8") + MARK]));
-  const second = { ...first, packages: first.packages.map((p) => (p.href in changed ? { ...p, integrity: integrityOf(new globalThis.URL(`.${p.href}`, ROOT), changed[p.href]) } : p)) };
+  // And a third whose file beside it was renamed: its own file names the new one, and the old address is gone.
+  const beside = readFileSync(new globalThis.URL(`./std/${BESIDE[0]}`, ROOT));
+  const renamed = readFileSync(new globalThis.URL(`.${WITH_FILE}`, ROOT), "utf8").replace(`files: ["${BESIDE[0]}"]`, `files: ["${BESIDE[1]}"]`) + MARK;
+  // The fingerprint as the build makes it (scripts/packages.mjs), for a file beside it that isn't on disk under its new name.
+  const renamedIntegrity = `sha256-${createHash("sha256").update(Buffer.from(renamed, "utf8")).update(Buffer.from(`\0${BESIDE[1]}\0${beside.byteLength}\n`, "utf8")).update(beside).digest("base64")}`;
+  const second = {
+    ...first,
+    packages: first.packages.map((p) => (p.href in changed ? { ...p, integrity: integrityOf(new globalThis.URL(`.${p.href}`, ROOT), changed[p.href]) } : p.href === WITH_FILE ? { ...p, integrity: renamedIntegrity } : p)),
+  };
   const before = Object.fromEntries(first.packages.filter((p) => p.href in changed).map((p) => [p.href, p.integrity]));
   /** deploy: which of the two the relay serves. wrongList: the second deploy's list names a fingerprint no file has. */
   const state = { deploy: 1, wrongList: false };
@@ -41,6 +53,9 @@ export default async function ({ check, context, URL, errors }) {
     const path = new globalThis.URL(req.url, "http://relay/").pathname;
     const send = (type, text) => res.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(text);
     if (state.deploy === 2 && path in changed) return send("text/javascript", changed[path]);
+    if (state.deploy === 2 && path === WITH_FILE) return send("text/javascript", renamed);
+    if (state.deploy === 2 && path === `/std/${BESIDE[1]}`) return send("text/html", beside);
+    if (state.deploy === 2 && path === `/std/${BESIDE[0]}`) return void res.writeHead(404, { "content-type": "text/plain" }).end("Not found");
     if (state.deploy === 2 && path === INDEX) {
       const list = state.wrongList ? { ...second, packages: second.packages.map((p) => (p.href === PLUGIN ? { ...p, integrity: "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" } : p)) } : second;
       return send("application/json", JSON.stringify(list));
@@ -102,7 +117,8 @@ export default async function ({ check, context, URL, errors }) {
     const looked = await visitor("the list kept");
     const listed = await visitor("the list kept, and passed on");
     const linked = await visitor("the file kept");
-    const keptAll = (await looked.keep(INDEX)) && (await listed.keep(INDEX)) && (await linked.keep(MODEL));
+    const renamer = await visitor("a file kept that names one since renamed");
+    const keptAll = (await looked.keep(INDEX)) && (await listed.keep(INDEX)) && (await linked.keep(MODEL)) && (await renamer.keep(WITH_FILE));
     check(
       "before the deploy, one visitor's service worker has kept the plugin list and another's a plugin's file",
       keptAll && JSON.parse((await looked.kept(INDEX)) ?? "{}").packages?.find((p) => p.href === PLUGIN)?.integrity === before[PLUGIN] && !(await linked.kept(INDEX)) && !(await looked.kept(PLUGIN)),
@@ -110,7 +126,7 @@ export default async function ({ check, context, URL, errors }) {
 
     // ---- The site is deployed again, with both plugins changed ----
     state.deploy = 2;
-    for (const who of [looked, listed, linked]) await who.open();
+    for (const who of [looked, listed, linked, renamer]) await who.open();
 
     // The list from before, the file new.
     const plugin = await looked.add({ app: APP, url: PLUGIN });
@@ -128,6 +144,13 @@ export default async function ({ check, context, URL, errors }) {
       "a model is added after a deploy changed it, though its file kept on this device is the older one",
       model?.ok === true && (await linked.own("llm-openai-compatible.js"))?.endsWith(MARK) && (await linked.revalidated("llm-openai-compatible")),
       JSON.stringify(model).slice(0, 400),
+    );
+    // The plugin's file from before names a file beside it that the site no longer has: reading it fails, and it is read again.
+    const moved = await renamer.add({ app: APP, url: WITH_FILE });
+    check(
+      "a plugin whose kept file names a file the deploy renamed is added, with the file it names now",
+      moved?.ok === true && (await renamer.own("hook-tracer.js"))?.endsWith(MARK) && (await renamer.own(BESIDE[1])) !== undefined && (await renamer.revalidated("hook-tracer")),
+      JSON.stringify(moved).slice(0, 400),
     );
     check("what was fetched again is what the service worker keeps from now on", (await linked.kept(MODEL))?.endsWith(MARK) && JSON.parse((await looked.kept(INDEX)) ?? "{}").packages?.find((p) => p.href === PLUGIN)?.integrity !== before[PLUGIN]);
 

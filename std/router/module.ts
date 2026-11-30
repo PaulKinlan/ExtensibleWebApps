@@ -45,10 +45,11 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
   const fieldsOf = (rawQuery: unknown) => (rawQuery && typeof rawQuery === "object" ? Object.entries(rawQuery as Record<string, unknown>) : []);
   // A tab says the screen it opens at with its app, before the app's plugins start: it is kept, so router.current()
   // is right from a plugin's first call, and nothing is raised until the tab says it again once the app is open.
-  root.on("internal/screen", (host: Host, path: unknown, rawQuery: unknown) => {
+  // (When the router starts after the tab said it, the core says it again, with the time the tab said it: `at`.)
+  root.on("internal/screen", (host: Host, path: unknown, rawQuery: unknown, at?: number) => {
     const fields = fieldsOf(rawQuery);
     if (host.url || !isScreen(path, fields)) return;
-    host.url = { path, query: Object.fromEntries(fields) as Query, at: Date.now() };
+    host.url = { path, query: Object.fromEntries(fields) as Query, at: at ?? Date.now() };
     opening.add(host);
   });
   root.on("internal/url", (host: Host, path: unknown, rawQuery: unknown, app?: string, at?: number) => {

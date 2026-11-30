@@ -632,8 +632,16 @@ export function userPluginChanges({ store, origin, list, setOn, plugin, tell }: 
       return { source, manifest, companions, integrity: await computeIntegrity(source, companions) };
     };
     try {
-      let { source, manifest, companions, integrity } = await read();
+      // (A first read that fails is the same case: a kept copy of the plugin's file can list a file beside it that
+      // the site no longer has. It is read again below, and only an error from that reading is the answer.)
+      let got = await read().catch(() => undefined);
       let expected = expectedIntegrity ?? (await registryIntegrityOf(href.pathname));
+      if (!got) {
+        got = await read({ cache: "reload" });
+        expected = (await registryIntegrityOf(href.pathname, { cache: "reload" })) ?? expected;
+        if (!expected || got.integrity === expected) record({ kind: "lifecycle", name: "registry:revalidated", plugin: got.manifest.id, detail: `${href.pathname}: a file kept on this device was of an older version; all were fetched again` });
+      }
+      let { source, manifest, companions, integrity } = got;
       if (expected && integrity !== expected) {
         // The file and the list may be of two versions of the site, with nothing wrong with either. The service
         // worker answers each from what it kept on an earlier visit, or from the server if it kept none (sw.js), so
