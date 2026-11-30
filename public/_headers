@@ -52,3 +52,16 @@
   Content-Security-Policy: script-src 'self' blob: 'inline-speculation-rules' https://static.cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-src 'self' http://localhost:* http://*.localhost:* http://127.0.0.1:* https://localhost:* https://*.localhost:* https://127.0.0.1:*; frame-ancestors 'self' https://aifoc.us; form-action 'self'; require-trusted-types-for 'script'; trusted-types platform default mermaid dompurify
   Permissions-Policy: accelerometer=(), autoplay=(self), bluetooth=(), camera=(), clipboard-write=(self), display-capture=(), fullscreen=(self), gamepad=(self), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(self), midi=(), payment=(), publickey-credentials-create=(self), publickey-credentials-get=(self), screen-wake-lock=(self), serial=(), usb=(), web-share=(self), xr-spatial-tracking=()
   X-Content-Type-Options: nosniff
+
+# Every file: browsers that have been here over https come back over https for the next day, whatever
+# link they follow (Strict-Transport-Security), so nobody on the network between can answer in the
+# site's place over plain http. A browser only heeds this on an https answer, so a server on
+# localhost, or one behind plain http, is untouched.
+#
+# One day, this host only, on purpose. A longer time, `includeSubDomains` (every other host under the
+# same name, which may not all be this site's or all be on https) and `preload` (a list built into
+# browsers that takes months to leave) are for the person who owns the domain to decide, because they
+# reach past this site and can't be taken back quickly. tests/checks/transport-security.mjs holds it
+# to exactly this until they do.
+/*
+  Strict-Transport-Security: max-age=86400
