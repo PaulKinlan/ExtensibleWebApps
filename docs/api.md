@@ -864,6 +864,14 @@ Needs: `debug:read`.
 
 For a tab-scoped caller: its `tab`, and the ids of the plugins the app open there links, or no `app` if the tab hasn't opened one yet. The trace's `app:open` event says when to ask again.
 
+#### debug.heard
+
+`debug.heard()` → { [plugin id]: [hook names] }
+
+Needs: `debug:read`.
+
+The hooks each running plugin listens to now, by plugin: who a hook in the trace reached. For a tab-scoped caller whose tab has an app open, only that app's plugins. It reads what is running and starts nothing, where the kernel's reference describes (and so starts) the whole kernel.
+
 #### debug.recent
 
 `debug.recent()` → { startedAt, events: [{ seq, at, kind, name, plugin?, trace?, ms?, detail? }], tab?, app? }
@@ -2271,7 +2279,7 @@ A plugin lists what it needs in its manifest's `permissions`; the gate checks ev
 | `commands` | Call commands.list, commands.run. |
 | `data:read:<collection>` | Call data.list, data.query, data.get. |
 | `data:write:<collection>` | Call data.put, data.delete. |
-| `debug:read` | Call debug.recent, debug.app. |
+| `debug:read` | Call debug.recent, debug.app, debug.heard. |
 | `device-model` | Call device-model.prompt. |
 | `email` | Call email.send. |
 | `files:<folder>` | Call files.read, files.write. |
