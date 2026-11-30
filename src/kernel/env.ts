@@ -81,6 +81,12 @@ export interface KernelEnv {
    * sent to, so server plugins can use a key without keeping it in a space's folder (src/kernel/secrets.ts).
    */
   deploymentSecrets?: (name: string) => Promise<{ value: string; hosts: string[] } | undefined> | { value: string; hosts: string[] } | undefined;
+  /**
+   * On a server with accounts, counts one request made with a key the deployment provides against the day's
+   * limits for this space and for all the spaces its owner has (src/server/auth/secret-use.ts). The answer
+   * is nothing when the request may go, or the words to refuse it with (src/kernel/secrets-managed.ts).
+   */
+  deploymentSecretUse?: () => Promise<string | undefined>;
 }
 
 let current: KernelEnv | undefined;

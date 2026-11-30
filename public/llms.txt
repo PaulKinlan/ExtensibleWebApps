@@ -41,6 +41,10 @@ Start with AGENTS.md for the rules and conventions, then the developer guide. Th
 - [API keys and web requests](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/keys-and-requests.md): network:<host>, net.fetch, and secrets a plugin uses without seeing
 - [Outside agents: WebMCP and MCP](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/outside-agents.md): a plugin that calls outside.open lets the browser's agents (WebMCP) and members' MCP clients (/s/<space>/mcp/<plugin>, agent keys) use its tools
 - [Installing, offline, and opening files](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/installing-and-files.md): every app gets a manifest and works offline; file_handlers and the launch service; the page policy (Trusted Types, no inline scripts, Permissions-Policy)
+- [Keys the site holds](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/site-keys.md): keys a site gives its own server plugins (EWA_SECRET_<NAME>, DEPLOYMENT_SECRETS), who may use them, and the day's limits for a plugin, a space and an account's spaces
+- [Plugin fingerprints](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/plugin-fingerprints.md): the integrity hash of each offered plugin in /packages/index.json, checked when one is added and once more against the server before a refusal
+- [Streaming answers](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/streaming-answers.md): llm.stream with llm:chunk, net.fetch with streamId and net:chunk, and a provider that streams
+- [Checking a draft before saving it](https://github.com/PaulKinlan/ExtensibleWebApps/blob/main/docs/guide/checking-a-draft.md): authoring.check, and its replaces and note when a draft's id is one of the app's own plugins
 
 ## Examples
 
