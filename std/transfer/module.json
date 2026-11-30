@@ -1,8 +1,36 @@
 {
-  "services": [
-    "transfer"
-  ],
-  "hooks": [
-    "transfer:changed"
-  ]
+  "services": ["transfer"],
+  "hooks": ["transfer:changed"],
+  "methods": {
+    "transfer": {
+      "collections": {
+        "args": "()",
+        "returns": "[{ name, title, count, fields }]",
+        "needs": "transfer",
+        "params": [],
+        "description": "The collections the caller's app's plugins own, which it can import into and export, with how many records each has and its fields."
+      },
+      "export": {
+        "args": "(collection, format?)",
+        "returns": "{ ok, file, count }",
+        "needs": "transfer",
+        "params": [
+          { "name": "collection", "schema": { "type": "string", "description": "The collection's name" } },
+          { "name": "format", "schema": { "type": "string", "enum": ["csv", "json"], "description": "csv (the default) for a spreadsheet, json to keep every value as it is" }, "optional": true }
+        ],
+        "description": "Saves every record in the collection to a file the person downloads, such as expenses-2026-11-08.csv: a column for the id, each field, and when it was made and changed."
+      },
+      "import": {
+        "args": "(collection, reason?)",
+        "returns": "{ ok, file, added, replaced, skipped: [{ row, error }], ignored: [column] } or { ok: false, cancelled?, error }",
+        "needs": "transfer",
+        "reviewed": true,
+        "params": [
+          { "name": "collection", "schema": { "type": "string", "description": "The collection's name" } },
+          { "name": "reason", "schema": { "type": "string", "description": "Why, in a sentence the person reads when they review the import" }, "optional": true }
+        ],
+        "description": "Asks the person for a CSV or JSON file and adds its rows to the collection, after one review of them all. Columns match fields by name or title; rows that don't fit the schema are skipped and listed; a row whose id is in the collection replaces that record. Only right after the person clicks, as the browser opens a file chooser only then."
+      }
+    }
+  }
 }

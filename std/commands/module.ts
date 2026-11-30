@@ -27,6 +27,7 @@
 import { commandHook, type ServiceProvider } from "../../src/kernel/remote";
 import { checkSchema, validate, type Schema } from "../../src/kernel/schema";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
+import { methods as described } from "./module.json";
 
 /** A command as its plugin adds it. */
 interface Command {
@@ -160,35 +161,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "Commands: things to do in an app, added by the plugin that does them, and run from a palette, a shortcut or an agent's tool call.",
-    methods: {
-      add: {
-        args: "({ id, title, description?, keys?, group?, args? })",
-        returns: "true",
-        description: "Adds (or replaces) one of the caller's commands. Use `ctx.commands.add(command, handler)`, which also listens for it. `keys` are up to 3 shortcuts such as \"Mod+K\" (Cmd on a Mac, Ctrl elsewhere); `args` is an object schema for what the handler takes.",
-      },
-      remove: {
-        args: "(id)",
-        returns: "true",
-        description: "Removes one of the caller's commands. The `off()` that `ctx.commands.add` returns does this.",
-      },
-      list: {
-        args: "()",
-        returns: "[{ name, plugin, id, title, description?, keys?, group?, args? }]",
-        needs: "commands",
-        params: [],
-        description: "The commands of the caller's app, sorted by group and title. Run one with `commands.run(name)`; `name` is `<plugin>/<id>`.",
-      },
-      run: {
-        args: "(name, args?)",
-        returns: "what the command's handler returns",
-        needs: "commands",
-        params: [
-          { name: "name", schema: { type: "string", description: "The command's name from commands_list, such as library/finish" } },
-          { name: "args", optional: true, schema: { type: "object", description: "The command's arguments, if its listing has an args schema" } },
-        ],
-        description: "Runs a command of the caller's app, with its own plugin's rights. `commands:before` can stop it first. Fails if the handler throws or takes longer than two minutes.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.commands,
     capability: (method) => (method === "list" || method === "run" ? "commands" : undefined),
     call: async (instance, method, args, dispatch) => {
       if (method === "add") {

@@ -21,6 +21,7 @@ import type { Host } from "../../src/kernel/hosts";
 import { part } from "../../src/kernel/part";
 import { service, SIGNED_IN, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
+import { methods as described } from "./module.json";
 
 /** Where the server's accounts answer (src/server/auth/). */
 const AUTH = "/auth/";
@@ -211,109 +212,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "The person's account on this site's server, for the account app's own plugins: who is signed in, passkeys, other sites to sign in with, their email address, spaces and agent keys.",
-    methods: {
-      get: {
-        args: "(path)",
-        returns: "{ status, site, ...answer }",
-        needs: "account",
-        params: [{ name: "path", schema: { type: "string", description: "A path under /auth/: /auth/me, /auth/spaces, /auth/keys, /auth/providers" } }],
-        description: "Asks the server's accounts (src/server/auth/) for something, as the person signed in on this device; `site` is the site's own address, for links to it. A 401 comes back as { status: 401 }, not an error; /auth/me answers { status: 404, unavailable: true } when the site has no server.",
-      },
-      post: {
-        args: "(path, body)",
-        returns: "{ status, ...answer }",
-        needs: "account",
-        params: [
-          { name: "path", schema: { type: "string", description: "A path under /auth/: /auth/spaces, /auth/me/email, /auth/keys/revoke…" } },
-          { name: "body", schema: { type: "object", description: "What to send, as JSON" } },
-        ],
-        description: "Sends something to the server's accounts as the person, and raises account:changed when it works.",
-      },
-      "space-key": {
-        args: "(space, vendor, label?)",
-        returns: "{ set, vendor, model, byName, at } or null",
-        needs: "account",
-        params: [
-          { name: "space", schema: { type: "string", description: "A space the person owns" } },
-          { name: "vendor", schema: { type: "string", description: "Whose key it is: a vendor's id from /auth/spaces/<space>/model" } },
-          { name: "label", optional: true, schema: { type: "string", description: "The vendor's name, for the card" } },
-        ],
-        description: "Gives a space a model key for its members (src/server/space-model.ts): the person types it into a card the kernel draws, and it goes straight to the server, which keeps it encrypted. No plugin sees it. null if they closed the card.",
-      },
-      register: {
-        args: "(name?)",
-        returns: "{ status }",
-        needs: "account",
-        params: [{ name: "name", schema: { type: "string", description: "The new account's name; leave it out to add a passkey to the account signed in" } }],
-        description: "Makes a passkey in this tab (the browser asks the person) and gives it to the server: a new account called `name`, or another passkey for the account signed in.",
-      },
-      signin: {
-        args: "()",
-        returns: "{ status, error? }",
-        needs: "account",
-        params: [],
-        description: "Signs in with a passkey the browser has for this site (it asks the person which). { status: 401, error } if the server didn't know it.",
-      },
-      start: {
-        args: "(provider, fields?)",
-        returns: "true",
-        needs: "account",
-        params: [
-          { name: "provider", schema: { type: "string", description: "A provider's id from /auth/providers" } },
-          { name: "fields", schema: { type: "object", description: "What the provider asks for first (its `ask`), and an invite to accept once signed in" } },
-        ],
-        description: "Goes to another site to sign in (or, signed in, to link that account): the tab leaves the app, and comes back to /account/.",
-      },
-      load: {
-        args: "(space)",
-        returns: "{ status } | null",
-        needs: "account",
-        params: [{ name: "space", schema: { type: "string", description: "A space the person owns, empty" } }],
-        description: "Asks the person for a copy of a space (a .space.json file, from the server's Download a copy), right after they click, and loads it into `space`. null if they pick nothing.",
-      },
-      keys: {
-        args: "()",
-        returns: "{ state, passphrase, passkey }",
-        needs: "account",
-        params: [],
-        description: "Whether the person's API keys follow them between devices: `state` is off, locked (their account keeps them, and this device hasn't been given what unlocks them), on, or signed-out; `passphrase` and `passkey` say what unlocks them. The server keeps them encrypted and can't read one.",
-      },
-      "keys:protect": {
-        args: "({ passkey: true }?)",
-        returns: "{ state, passphrase, passkey }",
-        needs: "account",
-        params: [{ name: "how", schema: { type: "object", description: "`passkey: true` to use a passkey of theirs (the browser asks). Left out, the person chooses a passphrase, in a card the kernel draws: a plugin never sees it" } }],
-        description: "Has the person's API keys follow them, encrypted on this device with a key only that passphrase or passkey unlocks. Called again on a device that has them unlocked, it adds another way to unlock them.",
-      },
-      "keys:unlock": {
-        args: "({ passkey: true }?)",
-        returns: "{ state, passphrase, passkey }",
-        needs: "account",
-        params: [{ name: "how", schema: { type: "object", description: "`passkey: true` to use the passkey that protects them. Left out, the person types their passphrase, in a card the kernel draws" } }],
-        description: "Unlocks the person's API keys on this device, once: from then on they come and go with everything else that follows them. It fails, saying so, if the passphrase or passkey isn't the one.",
-      },
-      "keys:remove": {
-        args: "()",
-        returns: "{ state, passphrase, passkey }",
-        needs: "account",
-        params: [],
-        description: "Takes the person's API keys out of their account. Each device keeps the keys it has, and asks for a key it hasn't.",
-      },
-      notifications: {
-        args: "(action?)",
-        returns: "{ supported, permission?, here, devices: [{ id, label, created, here }] }",
-        needs: "account",
-        params: [{ name: "action", optional: true, schema: { type: "string", enum: ["state", "on", "off", "test"], description: "state (the default) says how things stand; on asks the browser to allow notifications and adds this device (call it right after a click); off takes this device away; test sends the person's devices a notification" } }],
-        description: "Notifications on this device with every tab closed (Web Push): what a space's server plugins send with notify.show reaches the devices each member turned on here. `here` says whether this browser is one of the person's devices. It fails, saying what to do, where the browser can't, the person said no, or its push service isn't one the site sends to.",
-      },
-      came: {
-        args: "()",
-        returns: "{ path, title } | { error } | null",
-        needs: "account",
-        params: [],
-        description: "The app the person came here from, to open in a space: the one named in ?app=/demos/x/, or the app page that linked here. null if neither. It fails, saying so, while the tab is still opening; ask again then.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.account,
     capability: () => "account",
     call: async (instance, method, args, dispatch) => {
       const host = from(instance);

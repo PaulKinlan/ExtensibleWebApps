@@ -18,7 +18,7 @@ import { record, recent, startedAt } from "../../src/kernel/trace";
 import type { KernelModule, ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
 
-const debug = ({ apps }: ModuleKernel): ServiceProvider => {
+const debug = ({ apps, remote }: ModuleKernel): ServiceProvider => {
   return {
     description: "The trace: everything the kernel, the pages and plugins did, and every error. For developer tools such as std/debug-console.js; hear new events with the `debug:trace` hook.",
     methods: {
@@ -34,6 +34,12 @@ const debug = ({ apps }: ModuleKernel): ServiceProvider => {
         needs: "debug:read",
         description: "For a tab-scoped caller: its `tab`, and the ids of the plugins the app open there links, or no `app` if the tab hasn't opened one yet. The trace's `app:open` event says when to ask again.",
       },
+      heard: {
+        args: "()",
+        returns: "{ [plugin id]: [hook names] }",
+        needs: "debug:read",
+        description: "The hooks each running plugin listens to now, by plugin: who a hook in the trace reached. For a tab-scoped caller whose tab has an app open, only that app's plugins. It reads what is running and starts nothing, where the kernel's reference describes (and so starts) the whole kernel.",
+      },
     },
     capability: () => "debug:read",
     call: (plugin, method) => {
@@ -41,6 +47,13 @@ const debug = ({ apps }: ModuleKernel): ServiceProvider => {
       const where = tab ? { tab, app: apps.linkedBy(tab) } : {};
       if (method === "app") return where;
       if (method === "recent") return { startedAt, events: recent(), ...where };
+      if (method === "heard")
+        return Object.fromEntries(
+          [...remote.installed.keys()]
+            .filter((id) => !where.app || where.app.includes(id))
+            .map((id) => [id, [...new Set(remote.instances(id).flatMap((i) => remote.live.get(i)?.heard ?? []))]] as const)
+            .filter(([, hooks]) => hooks.length),
+        );
       throw new Error(`debug.${method} is not a method`);
     },
   };

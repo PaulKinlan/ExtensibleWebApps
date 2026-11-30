@@ -41,6 +41,7 @@ import { asMove } from "../../src/kernel/moves";
 import type { ServiceProvider } from "../../src/kernel/remote";
 import { record } from "../../src/kernel/trace";
 import { EVERYWHERE, folderOf } from "../../src/kernel/user-plugins";
+import { methods as described } from "./module.json";
 
 const STATE = "sync/account.json";
 const AT = "/auth/follow";
@@ -469,22 +470,8 @@ export default {
     };
     const provider: ServiceProvider = {
       description: "What the signed-in person added, following them between their devices: their plugins and agents, which are on, where they moved views and the model they picked go to their account on the site's server, and come from it. Their API keys too if they asked for that on their account page, encrypted so the server can't read one.",
-      methods: {
-        status: {
-          args: "(app?)",
-          returns: "{ on, name?, at?, error?, skipped, from, keys }",
-          needs: "plugins:read",
-          params: [{ name: "app", schema: { type: "string", description: "An app's folder (demos/trip), to hear which of its plugins came from the account; left out, the app open in the caller's tab" } }],
-          description: "Whether this device follows an account (`on`: someone is signed in and the account answers), whose, when they last agreed (`at`), why the last try failed (`error`, in words for the person), the files too big to follow (`skipped`), the ids of the app's plugins and agents that came from the account (`from`), and whether their API keys follow them (`keys`: off, locked until this device is given what unlocks them, or on).",
-        },
-        now: {
-          args: "(app?)",
-          returns: "{ on, name?, at?, error?, skipped, from, keys }",
-          needs: "plugins:manage",
-          params: [{ name: "app", schema: { type: "string", description: "As for status" } }],
-          description: "Sends what changed here and brings what changed elsewhere now, rather than within the minute, then answers as status does.",
-        },
-      },
+      // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+      methods: described.follow,
       capability: (method) => (method === "now" ? "plugins:manage" : "plugins:read"),
       call: async (instance, method, args) => {
         if (method === "now") await sync();

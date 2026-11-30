@@ -11,7 +11,9 @@
 // of an action together with one trace id: the hook dispatches, each answer
 // from a plugin that can change or stop it, and the service call that began
 // it. Plugins that only hear a hook (emit) don't answer, so it names them from
-// the kernel's reference, which says which hooks each plugin listens to.
+// the debug service, which says which hooks each plugin listens to now
+// (`debug.heard`: it starts nothing, where asking for the kernel's reference
+// would start every kernel module to describe it).
 // It shows only the actions that touch this app's plugins.
 
 export const manifest = {
@@ -60,8 +62,7 @@ export default function (ctx) {
   const learn = async () => {
     const plugins = await ctx.call("plugins", "app");
     names = new Map(plugins.map((p) => [p.id, p.name]));
-    const reference = await ctx.call("kernel", "reference");
-    hears = new Map(reference.plugins.filter((p) => names.has(p.id) && p.enabled).map((p) => [p.id, p.hooks]));
+    hears = new Map(Object.entries(await ctx.call("debug", "heard")).filter(([id]) => names.has(id)));
   };
 
   /** The app's plugins that hear a hook now. */

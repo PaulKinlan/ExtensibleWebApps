@@ -1,5 +1,21 @@
 {
-  "services": [
-    "device-model"
-  ]
+  "services": ["device-model"],
+  "methods": {
+    "device-model": {
+      "state": {
+        "args": "()",
+        "returns": "{ state: \"available\" | \"downloadable\" | \"downloading\" | \"unavailable\", progress }",
+        "description": "Whether this browser has a model of its own, which any plugin may ask (a list of plugins leaves out the ones that need a model the browser hasn't got). downloadable: it can have one, after a download of several GB that the first prompt() starts. progress is how much of a download has arrived, 0 to 1."
+      },
+      "prompt": {
+        "args": "({ system?, turns: [{ role, content }], schema? })",
+        "params": [
+          { "name": "request", "schema": { "type": "object", "properties": { "system": { "type": "string", "description": "What the model is told before the conversation" }, "turns": { "type": "array", "description": "The conversation: { role: \"user\" | \"assistant\", content }, ending with the person's turn" }, "schema": { "type": "object", "description": "A JSON Schema the answer is held to" } }, "required": ["turns"] } }
+        ],
+        "returns": "{ text, input, output }",
+        "needs": "device-model",
+        "description": "Asks the browser's model. input and output are the tokens the request and the answer took, as near as the browser says. While the model is still downloading, the error says how far it has got."
+      }
+    }
+  }
 }

@@ -21,7 +21,7 @@ import { allowed, reviews as makeReviews } from "./review";
 import { grants } from "./gate";
 import { readManifest, RESERVED } from "./manifest";
 import { collections } from "./records";
-import { RemotePlugins, type ServiceProvider } from "./remote";
+import { RemotePlugins, standIn, type ServiceProvider } from "./remote";
 import { loadServices } from "./services";
 import { loadModules, SIGNED_IN, type Seams } from "./modules";
 import modules, { hookLimits } from "virtual:kernel-modules";
@@ -102,14 +102,9 @@ const services: Record<string, ServiceProvider> = {};
  */
 const later = (name: string, make: () => Promise<ServiceProvider>): ServiceProvider => {
   let loading: Promise<void> | undefined;
-  return {
-    description: "",
-    methods: {},
-    capability: () => undefined,
-    call: () => {
-      throw new Error(`The ${name} service isn't running yet`);
-    },
-    load: () =>
+  return standIn(
+    name,
+    () =>
       (loading ??= part(`the ${name} service`, make).then(
         (made) => void (services[name] = made),
         (error) => {
@@ -117,7 +112,7 @@ const later = (name: string, make: () => Promise<ServiceProvider>): ServiceProvi
           throw error;
         },
       )),
-  };
+  );
 };
 
 const remote = new RemotePlugins(root, hosts, services);
@@ -387,16 +382,18 @@ const pluginSwitches = switches(root, remote, apps);
 services.plugins = pluginSwitches.service;
 
 /**
- * The kernel's API reference, built from the registries above. It describes the whole kernel, so every module the
- * site lists is started first; and the code that writes it is fetched only when someone asks (reference.ts).
+ * The kernel's API reference, built from the registries above; the code that writes it is fetched only when
+ * someone asks (reference.ts). It describes the whole kernel, so it first starts every module the site lists and
+ * makes every service whose code waits to be used. Only the reference does that, and the reference is itself
+ * asked for (a `kernel.reference` call, the `reference` page command), never part of an app opening. What lists
+ * tools reads the tool index instead (std/tools/described.ts), and tests/checks/tool-index.mjs fails if
+ * anything else starts the whole kernel.
  */
-const describing = () => Promise.all([part("the kernel's reference", () => import("./reference")), whole()]).then(([made]) => made);
-/** Starts every module the site lists, and makes every service whose code waits to be used: the whole kernel, for what describes it. */
-const whole = () => Promise.all([kernelModules.all(), ...Object.values(services).map((s) => s.load?.().catch(() => {}))]).then(() => {});
+const describing = () => Promise.all([part("the kernel's reference", () => import("./reference")), kernelModules.all(), ...Object.values(services).map((s) => s.load?.().catch(() => {}))]).then(([made]) => made);
 const describe = async () => (await describing()).reference(services, remote);
 
 // The rest of the core's services are a file each in services/, found by name.
-const parts = { root, store, hosts, remote, apps, reviewed, describe, whole, collections: records, reviews, userAdded, moved, secrets, reopen, appIn: (tab: string) => openApps.get(tab)?.app, started: () => started };
+const parts = { root, store, hosts, remote, apps, reviewed, describe, collections: records, reviews, userAdded, moved, secrets, reopen, appIn: (tab: string) => openApps.get(tab)?.app, started: () => started };
 Object.assign(services, loadServices(parts));
 // Then the kernel modules the site lists in kernel.json (docs/layers.md): each may add services and page commands.
 /** The page commands the kernel answers itself; a module's commands (loadModules) can't take these names. */

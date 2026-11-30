@@ -1,11 +1,16 @@
 {
-  "services": [
-    "launch"
-  ],
-  "hooks": [
-    "launch:received"
-  ],
-  "commands": [
-    "launch:arrived"
-  ]
+  "services": ["launch"],
+  "hooks": ["launch:received"],
+  "commands": ["launch:arrived"],
+  "methods": {
+    "launch": {
+      "take": {
+        "args": "()",
+        "returns": "[{ name, type, size, lastModified, text? }]",
+        "needs": "launch",
+        "params": [],
+        "description": "The files opened with the plugin's tab, once: they are gone after, and the tab moves back to the app's own address. text is there for a text file (text/*, JSON, CSV, Markdown) of at most 5 MB. An empty list when nothing is waiting."
+      }
+    }
+  }
 }

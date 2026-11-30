@@ -83,6 +83,21 @@ export interface ServiceProvider {
   load?(): Promise<unknown>;
 }
 
+/**
+ * What is in the table for a service whose code isn't running yet (a kernel module's, modules.ts; one of the
+ * core's that is fetched when first used, kernel.ts): it has no methods of its own, and `load` starts the real one.
+ * What lists tools reads such a service's methods from the tool index instead (std/tools/described.ts).
+ */
+export const standIn = (name: string, load: () => Promise<unknown>): ServiceProvider => ({
+  description: "",
+  methods: {},
+  capability: () => undefined,
+  call: () => {
+    throw new Error(`The ${name} service isn't running yet`);
+  },
+  load,
+});
+
 /** A service from the table, by its own name only; one whose kernel module isn't running yet is started first. */
 export async function serviceNamed(services: Record<string, ServiceProvider>, name: string): Promise<ServiceProvider | undefined> {
   // Own entries only: `toString` or `__proto__` would find the object's prototype instead.
