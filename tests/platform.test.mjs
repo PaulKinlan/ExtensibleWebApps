@@ -3,6 +3,8 @@
 // worker kernel, then a third with the dedicated-worker fallback.
 //
 //   npm test            build, run, print the measurements
+//   SHARD=2/4 node tests/platform.test.mjs
+//                       one share of the feature checks (tests/shards.mjs), as CI runs them side by side
 //
 // Exits non-zero if any check fails.
 
@@ -12,6 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { createRequire } from "node:module";
 import { watchAllPages, watchErrors } from "./page-errors.mjs";
 import { watchPolicy } from "./policy-watch.mjs";
+import { deal, LONG, OTHER, parse } from "./shards.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -22,6 +25,10 @@ const URL = `http://localhost:${PORT}/`;
 const WORKBENCH = `${URL}workbench/`;
 const results = [];
 const measurements = {};
+// Which share of the feature checks this run is, or undefined for all of them. A SHARD that can't be read stops here.
+const shard = parse(process.env.SHARD);
+/** How long each feature file took, in seconds. */
+const took = new Map();
 
 function check(name, ok, detail = "") {
   results.push({ name, ok, detail });
@@ -73,6 +80,11 @@ try {
   // Loaded inside the try, so a broken test file is reported and the browser and server still close.
   demoTests = await importAll("./demos/");
   featureTests = await importAll("./checks/");
+  if (shard) {
+    const dealt = deal([...featureTests.keys()], shard.count);
+    for (const name of [...featureTests.keys()]) if (dealt.get(name) !== shard.index) featureTests.delete(name);
+    console.log(`Share ${shard.index} of ${shard.count}: ${[...featureTests.keys()].join(", ")}\n`);
+  }
 
   // ---- One tab ----
   const a = await openTab();
@@ -350,11 +362,13 @@ export default async (ctx) => {
   for (const test of demoTests.values()) await test.after?.(t);
   // Each feature's own checks, in file name order. A file that throws fails on its own line, and the files after it still run.
   for (const [name, test] of featureTests) {
+    const started = Date.now();
     try {
       await test.default(t);
     } catch (error) {
       check(`${name}: its checks run to the end`, false, String(error?.message ?? error).split("\n").slice(0, 3).join(" "));
     }
+    took.set(name, (Date.now() - started) / 1000);
   }
 
   // Closing an app's last tab stops its plugins.
@@ -628,6 +642,12 @@ export default async (ctx) => {
 }
 
 console.log("\nMeasurements:", JSON.stringify(measurements, null, 2));
+// Where the time went, longest first, and any file that has outgrown what tests/shards.mjs counts it as.
+const slowest = [...took].sort((a, b) => b[1] - a[1]);
+console.log(`\nSlowest check files:\n${slowest.slice(0, 15).map(([name, s]) => `TIME  ${s.toFixed(1).padStart(6)} s  ${name}`).join("\n")}`);
+console.log(`TIME  ${[...took.values()].reduce((a, b) => a + b, 0).toFixed(1).padStart(6)} s  all ${took.size} feature files`);
+const outgrown = slowest.filter(([name, s]) => s > 20 && s > 2 * (LONG[name] ?? OTHER));
+if (outgrown.length) console.log(`\nNote: ${outgrown.map(([name, s]) => `${name} took ${Math.round(s)} s`).join(", ")}. Say so in tests/shards.mjs (LONG), so the shares stay even. Nothing fails over this.`);
 const failed = results.filter((r) => !r.ok);
 // Said again at the end, where a long log is read first.
 if (failed.length) console.log(`\nFailed:\n${failed.map((r) => `FAIL  ${r.name}${r.detail ? `  (${r.detail})` : ""}`).join("\n")}`);

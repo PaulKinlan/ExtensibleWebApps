@@ -1,3 +1,13 @@
+# Weekly dependency updates, one kind of change per pull request, so a pull request that goes red says which
+# update did it.
+#
+# - Minor and patch updates of the npm packages come together in one pull request.
+# - A new major version of a package gets a pull request of its own (no group takes it).
+# - Pre-releases are not proposed. Dependabot only offers one for a package that is already on a pre-release,
+#   which here is Cordis: it is ignored below, with the other updates that are held back on purpose.
+#
+# Each `ignore` has a date and a reason. To take one of them, remove its lines in the pull request that makes
+# the move, so the next week's run keeps it current from there.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -5,9 +15,36 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      npm:
+      npm-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # 2026-11-30. Cordis is what the kernel is built on (docs/layers.md) and is still in release candidates,
+      # where any one may break it (rc.14 renames services and changes how names are separated). It moves on
+      # purpose, in a pull request of its own that says what changed for the kernel, never in a weekly update.
+      - dependency-name: "cordis"
+      # 2026-11-30. Vite 8 builds with Rolldown, whose output vite.preload.ts can't read: the build stops with
+      # "The build's page script doesn't name the kernel and the plugin runtime as vite.preload.ts reads them".
+      # Moving needs the preload hints, the kernel-module split (vite.kernel-modules.ts) and the size report
+      # checked against the new bundler. Minor and patch updates of Vite 6 still come.
+      - dependency-name: "vite"
+        update-types:
+          - "version-update:semver-major"
+      # 2026-11-30. TypeScript 7 is the rewritten compiler. Tried alone that day, `tsc --noEmit` reports four
+      # errors in three files (src/host/audio.ts, src/host/bridges/maker.ts, std/folder/module.ts: stricter
+      # ArrayBuffer and file-handle types). Small, but a pull request of its own, which also has to check the
+      # server, space and Cloudflare type checks and the types the build writes (scripts/types.mjs).
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
+      # 2026-11-30. The Node types follow the Node the site is built and checked with (22, in package.json's
+      # `engines` and every workflow's setup-node), not the newest release.
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

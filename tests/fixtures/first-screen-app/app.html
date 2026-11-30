@@ -1,0 +1,19 @@
+<!doctype html>
+<!--
+  An app with screens and one plugin that asks where it is exactly once, as it
+  starts. tests/checks/first-screen.mjs puts it in the browser as a made app
+  and opens it at a screen's address.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Where am I</title>
+  <link rel="stylesheet" href="/platform/host.css">
+  <script type="module" src="/platform/host.js"></script>
+  <link rel="plugin" href="where.js">
+</head>
+<body>
+  <main><slot name="main"></slot></main>
+</body>
+</html>

@@ -293,7 +293,8 @@ async function openApp() {
     url.searchParams.delete("reset");
     history.replaceState(history.state, "", url);
   }
-  send({ t: "open", plugins: plugins.filter((p) => p.source).map(({ href, source, runner }) => ({ href, source, runner })), reset, app });
+  // The screen goes with it: a plugin that asks where it is as it starts is told the address the tab was opened at.
+  send({ t: "open", plugins: plugins.filter((p) => p.source).map(({ href, source, runner }) => ({ href, source, runner })), reset, app, ...screen() });
 }
 
 /** The screen this tab shows (/demos/reading-list/book/42 is `/book/42`). The router service hands it to plugins. */

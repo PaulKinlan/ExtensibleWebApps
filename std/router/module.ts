@@ -41,13 +41,26 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
   // The tab's address changed: kernel.ts hears it from the page and passes it on as internal/url, which only
   // trusted code hears. Anything that isn't a path and some text values is ignored.
   // (When the router starts after a tab said where it is, the core says it again, with the time the tab said it: `at`.)
+  /** Tabs whose screen is only what they said as their app opened (internal/screen): router:changed is still to come for it. */
+  const opening = new WeakSet<Host>();
+  const fieldsOf = (rawQuery: unknown) => (rawQuery && typeof rawQuery === "object" ? Object.entries(rawQuery as Record<string, unknown>) : []);
+  // A tab says the screen it opens at with its app, before the app's plugins start: it is kept, so router.current()
+  // is right from a plugin's first call, and nothing is raised until the tab says it again once the app is open.
+  // (When the router starts after the tab said it, the core says it again, with the time the tab said it: `at`.)
+  root.on("internal/screen", (host: Host, path: unknown, rawQuery: unknown, at?: number) => {
+    const fields = fieldsOf(rawQuery);
+    if (host.url || !isScreen(path, fields)) return;
+    host.url = { path, query: Object.fromEntries(fields) as Query, at: at ?? Date.now() };
+    opening.add(host);
+  });
   root.on("internal/url", (host: Host, path: unknown, rawQuery: unknown, app?: string, at?: number) => {
-    const fields = rawQuery && typeof rawQuery === "object" ? Object.entries(rawQuery as Record<string, unknown>) : [];
+    const fields = fieldsOf(rawQuery);
     if (!isScreen(path, fields)) return;
     const query = Object.fromEntries(fields) as Query;
     const before = host.url;
     // The same screen again is no move: the tab keeps the time it moved there, which says which tab moved last.
-    if (before && before.path === path && JSON.stringify(before.query) === JSON.stringify(query)) return;
+    // (Unless it was only kept from the app's opening: then this is the first time plugins are told.)
+    if (!opening.delete(host) && before && before.path === path && JSON.stringify(before.query) === JSON.stringify(query)) return;
     host.url = { path, query, at: at ?? Date.now() };
     root.emit({}, "router:changed", { app, tab: host.tab, path, query });
   });

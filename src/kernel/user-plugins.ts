@@ -73,14 +73,19 @@ export function userPlugins(store: Store, origin: string, space?: string) {
   const served = `${origin}${space ? `/s/${space}` : ""}/user`;
   /** For each app, the ids of the user plugins the person turned on. */
   let state: Record<string, string[]> | undefined;
-  const load = async () => {
-    if (state) return state;
-    const saved = await store.readJson<unknown>(STATE, {});
-    state = Object.create(null) as Record<string, string[]>;
-    if (saved && typeof saved === "object" && !Array.isArray(saved))
-      for (const [app, ids] of Object.entries(saved)) if (Array.isArray(ids)) state[app] = ids.filter((id): id is string => typeof id === "string");
-    return state;
-  };
+  /**
+   * Read once, however many ask while it is being read: everyone gets the one list. (Two that asked at the same
+   * moment, as a kernel started, each used to make a list of their own, and what the first then turned on was
+   * lost when the second's took its place: a plugin from the person's account arrived turned off.)
+   */
+  let reading: Promise<Record<string, string[]>> | undefined;
+  const load = () =>
+    (reading ??= store.readJson<unknown>(STATE, {}).then((saved) => {
+      state = Object.create(null) as Record<string, string[]>;
+      if (saved && typeof saved === "object" && !Array.isArray(saved))
+        for (const [app, ids] of Object.entries(saved)) if (Array.isArray(ids)) state[app] = ids.filter((id): id is string => typeof id === "string");
+      return state;
+    }));
   const save = () => store.writeJson(STATE, state);
   /**
    * Who hears when a plugin is added or removed here by the person, so a device in a space can share it

@@ -187,7 +187,8 @@ const KEPT = { ignoreVary: true };
  */
 async function cached(request, event) {
   // Already being fetched for the page that is now asking (`ahead`): the one fetch answers both.
-  const early = request.method === "GET" && request.mode !== "navigate" ? coming.get(request.url) : undefined;
+  // (Not for a request that wants the server's copy now: a fetch begun for the page may hold the kept one.)
+  const early = request.method === "GET" && request.mode !== "navigate" && request.cache !== "reload" ? coming.get(request.url) : undefined;
   if (early) {
     const response = await early.then((r) => r.clone(), () => undefined);
     if (response) return response;
@@ -233,11 +234,16 @@ async function cached(request, event) {
   }
 }
 
-/** Kept files answer first except on this machine, and except where answers change: spaces and sign-in. */
+/** Kept files answer first except on this machine, where the asker wants the server's copy, and where answers change: spaces and sign-in. */
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 /** @param {Request} request */
 function cacheFirst(request) {
   if (LOCAL || request.method !== "GET") return false;
+  // A request that says `cache: "reload"` wants the file as the server has it now, not the copy kept here: the
+  // kernel asks this way before it refuses a plugin whose file and fingerprint don't match (user-plugin-changes.ts),
+  // since one may be kept from before a deploy and the other not. What comes back is kept, as ever, and if the
+  // server can't be reached the kept copy still answers.
+  if (request.cache === "reload") return false;
   const path = new URL(request.url).pathname;
   return !path.startsWith("/s/") && !path.startsWith("/auth/");
 }
