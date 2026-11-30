@@ -73,7 +73,7 @@ A request past a limit is refused before it is sent, and the plugin gets an erro
 
 Show that message to the person, or a sentence of your own that says the same. The refusal is in the space's trace as `secret:limit`.
 
-Two things fail closed. A limit set to something that isn't a whole number refuses every request and names the setting to fix, so a typing mistake never means "no limit". And if the server can't reach the accounts to count a request, the request isn't sent.
+Three things fail closed. A limit set to something that isn't a whole number refuses every request and names the setting to fix, so a typing mistake never means "no limit". If the server can't reach the accounts to count a request, the request isn't sent. And if the day's count on file can't be read, the keys are off until midnight UTC rather than every space starting again from nothing.
 
 `0` turns the site's keys off for that level.
 

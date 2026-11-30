@@ -18,7 +18,8 @@ export default (ctx) => {
   ctx.on("llm:chunk", ({ streamId, delta, done }) => {
     if (streamId !== "summary-1") return;
     text += delta;
-    ctx.ui.render("main", "summary", `<p>${done ? text : text + "…"}</p>`);
+    // ctx.ui.html escapes the text, so markup in an answer is shown, not drawn.
+    ctx.ui.render("main", "summary", ctx.ui.html`<p>${done ? text : text + "…"}</p>`);
   });
 
   ctx.commands.add({ id: "summarise", title: "Summarise" }, async () => {

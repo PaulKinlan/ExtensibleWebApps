@@ -44,11 +44,16 @@ export function secretCapsFrom(vars: Record<string, unknown>): SecretCaps | stri
 /** What a plugin is told when a host couldn't ask the accounts: the request isn't sent, so a fault never means no limit. */
 export const NOT_COUNTED = "This request with one of the site's keys wasn't sent, because the server couldn't count it against the day's limits just now. Try again in a moment; if it keeps happening, whoever runs this site should look at the server's log.";
 
+/** What a plugin is told when the day's count on file couldn't be read. */
+const UNREADABLE = "The site's keys are off until midnight UTC, because the server's count of today's requests with them couldn't be read, and a count that is lost must not become a count of nothing. Until then a plugin can ask the person for a key of their own, with secrets.request; whoever runs this site should look at the server's log.";
+
 const FILE = "secret-use.json";
 const WAY_OUT = "It starts again at midnight UTC. Until then a plugin can ask the person for a key of their own, with secrets.request, or whoever runs this site can raise";
 
 /** Today's counts, kept with the accounts: by space, and by the account that owns each. */
 interface Kept {
+  /** The count on file couldn't be read: the keys are off until the day ends, since what was spent is unknown. */
+  unreadable?: true;
   day: string;
   spaces: Record<string, number>;
   owners: Record<string, number>;
@@ -71,12 +76,22 @@ export function secretUse(files: Files, ownerOf: (space: string) => Promise<stri
         if (!kept || kept.day !== day) {
           const text = await files.readText(FILE);
           let saved: Partial<Kept> | null = null;
+          let unreadable = false;
           try {
             saved = text ? (JSON.parse(text) as Partial<Kept>) : null;
-          } catch {}
+            if (text && (!saved || typeof saved !== "object" || Array.isArray(saved))) unreadable = true;
+          } catch {
+            unreadable = true;
+          }
           const counts = (value: unknown): Record<string, number> => Object.assign(Object.create(null), saved?.day === day && value && typeof value === "object" && !Array.isArray(value) ? value : {});
-          kept = { day, spaces: counts(saved?.spaces), owners: counts(saved?.owners) };
+          // A count that can't be read (a file cut short) is not a count of nothing: a space past its limit would
+          // start again. The keys are off for the rest of the day, which is written down, and start fresh tomorrow.
+          if (unreadable) {
+            kept = { unreadable: true, day, spaces: Object.create(null), owners: Object.create(null) };
+            await files.write(FILE, JSON.stringify(kept));
+          } else kept = { ...(saved?.unreadable === true && saved.day === day ? { unreadable: true as const } : {}), day, spaces: counts(saved?.spaces), owners: counts(saved?.owners) };
         }
+        if (kept.unreadable) return UNREADABLE;
         const here = Number(kept.spaces[space]) || 0;
         const theirs = Number(kept.owners[owner]) || 0;
         if (here >= caps.space)

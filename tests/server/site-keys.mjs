@@ -129,5 +129,15 @@ export async function siteKeyChecks(base, check, person, device, api, restart) {
     typeof bad === "string" && refused === bad && /DEPLOYMENT_SECRET_SPACE_DAILY_CAP/.test(bad) && /whole number/.test(bad) && typeof usual === "object" && usual.space === 1000 && usual.account === 2000 && (await counted.use("x", usual)) === undefined && typeof (await counted.use("nowhere", usual)) === "string",
     JSON.stringify({ bad, usual }),
   );
+  // A count on file that can't be read (cut short by a fault) is not a count of nothing: the keys are off for the day.
+  kept.set("secret-use.json", '{"day":"20');
+  const afterFault = secretUse(files, async () => "owner-1");
+  const off = await afterFault.use("x", usual);
+  const stillOff = await secretUse(files, async () => "owner-1").use("x", usual);
+  check(
+    "site keys: a count that can't be read turns the keys off until the day ends, with words that say so, and doesn't start every space again from nothing",
+    typeof off === "string" && /off until midnight UTC/.test(off) && /secrets\.request/.test(off) && stillOff === off && JSON.parse(kept.get("secret-use.json")).unreadable === true,
+    JSON.stringify({ off, stillOff }),
+  );
   return base;
 }
