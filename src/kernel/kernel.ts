@@ -159,7 +159,7 @@ const space = () => seams.space.current;
 /** For each tab with an app open: the app's folder and the plugins its app.html links, to open it again. */
 const openApps = new Map<string, { app?: string; links: { href: string; source: string }[] }>();
 /** Each tab's address as it last sent it, for a module that starts later (loadModules' onLate). */
-const addresses = new Map<string, { path: unknown; query: unknown; at: number }>();
+const addresses = new Map<string, { path: unknown; query: unknown; at: number; opening?: boolean }>();
 /** Tabs whose app is still opening: their address waits for it (see the `url` message). */
 const opening = new Map<string, Promise<void>>();
 // The authoring service is what Customize works through (authoring.ts). Its code is fetched when it is first
@@ -416,7 +416,9 @@ const kernelModules = loadModules(modules, parts, services, commands, doors, (na
   onLate: () => {
     for (const host of hosts.list) {
       const at = addresses.get(host.tab);
-      if (at) root.emit("internal/url", host, at.path, at.query, openApps.get(host.tab)?.app, at.at);
+      // One whose app is still opening has only said where it opens: the router keeps that, and raises nothing yet.
+      if (at?.opening) root.emit("internal/screen", host, at.path, at.query);
+      else if (at) root.emit("internal/url", host, at.path, at.query, openApps.get(host.tab)?.app, at.at);
     }
   },
 });
@@ -493,6 +495,13 @@ hosts.onMessage = async (host, message) => {
       // The tab's first screen waits for this, so router:changed knows the app and its plugins.
       let opened!: () => void;
       opening.set(host.tab, new Promise<void>((resolve) => (opened = resolve)));
+      // The screen the tab opens at comes with the app, so a plugin that asks router.current() as it starts is told
+      // that screen, not the app's front one. (It used to be known only from `url`, after the app had opened: a plugin
+      // that started in between read "/", and could miss router:changed by listening a moment too late.)
+      if (typeof message.path === "string" && !addresses.has(host.tab)) {
+        addresses.set(host.tab, { path: message.path, query: message.query, at: Date.now(), opening: true });
+        root.emit("internal/screen", host, message.path, message.query);
+      }
       try {
         // An app's plugins may read collections whose owners aren't running: know those first.
         await agentFiles(message.plugins)?.catch(() => {});
