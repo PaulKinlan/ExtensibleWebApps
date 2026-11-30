@@ -1,6 +1,9 @@
 # Runs the platform's checks (npm test) several times at once on one commit,
 # to find a check that only fails now and then. Each run's failed checks are
-# listed on the run's page.
+# listed on the run's page. A run is four shares of the checks on four
+# machines, as in platform-checks.yml (tests/shards.mjs), so ten runs are
+# forty jobs: GitHub starts as many at once as the account allows and queues
+# the rest.
 #
 # Start it by hand (Actions, "Repeat platform checks", Run workflow) on any
 # branch. It also runs on a pull request that changes the test runner itself,
@@ -19,6 +22,7 @@ on:
       - .github/workflows/repeat-checks.yml
       - tests/page-errors.mjs
       - tests/platform.test.mjs
+      - tests/shards.mjs
 
 permissions:
   contents: read
@@ -52,7 +56,8 @@ jobs:
       fail-fast: false
       matrix:
         run: ${{ fromJSON(needs.plan.outputs.runs) }}
-    name: run ${{ matrix.run }}
+        shard: [1, 2, 3, 4]
+    name: run ${{ matrix.run }} (${{ matrix.shard }} of 4)
     steps:
       - uses: actions/checkout@v4
 
@@ -67,6 +72,8 @@ jobs:
 
       - name: npm test
         shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}/4
         run: npm test 2>&1 | tee test.log
 
       - name: Say what failed

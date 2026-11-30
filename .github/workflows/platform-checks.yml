@@ -5,6 +5,11 @@
 # (tests/perf-budget.json). npm test builds the site and the Node server
 # kernel itself, so this is what a fresh checkout runs.
 #
+# The feature checks (tests/checks/) run as four shares on four machines at once (tests/shards.mjs): run
+# whole they took 13 to 15 of the 20 minutes a job may take. Each share also runs the workbench's own
+# checks and every demo, which the feature checks may rely on. To make room for more checks, add a share
+# here and in repeat-checks.yml; don't raise the time limit.
+#
 # The hosts' own checks (Node and Cloudflare) are server-checks.yml.
 
 name: Platform checks
@@ -29,6 +34,12 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # Every share finishes, so one run says everything that failed, not only the first share's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: checks (${{ matrix.shard }} of 4)
     steps:
       - uses: actions/checkout@v4
 
@@ -49,6 +60,8 @@ jobs:
 
       - name: npm test
         shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}/4
         run: npm test 2>&1 | tee test.log
 
       # The failed checks, on the run's own page, so nobody has to search a long log for them.
@@ -60,9 +73,12 @@ jobs:
             { echo '### Failed checks'; echo; echo '```'; grep -A3 '^FAIL  ' test.log | cut -c1-2000 | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # The type check and the apps' own checks don't differ by share: the first one runs them.
       - name: Typecheck
+        if: matrix.shard == 1
         run: npm run typecheck
 
       # The apps' own mistakes (permissions, manifests, templates, slots), without a browser.
       - name: App checks
+        if: matrix.shard == 1
         run: npm run check
