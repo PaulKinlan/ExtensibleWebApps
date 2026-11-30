@@ -48,6 +48,7 @@
 import { isAddress } from "../../kernel/address.ts";
 import type { Email, Files } from "../../seams/index.ts";
 import { agentKeys } from "./agent-keys.ts";
+import { secretUse, type SecretCaps } from "./secret-use.ts";
 import { follow } from "./follow.ts";
 import { mcpOAuth } from "./mcp-oauth.ts";
 import { isFlow, type OAuthProvider, type Provider } from "./providers.ts";
@@ -363,6 +364,8 @@ export function accounts(files: Files, providers: Provider[] = [], hooks: Hooks 
   });
 
   const following = follow(files, async (request) => (await session(request))?.user ?? null, serial);
+  // The day's count of requests made with the keys the site holds, by space and by owner (secret-use.ts).
+  const siteKeys = secretUse(files, async (name) => (await spaceOf(name))?.owner ?? null);
   const pushing = push(files, async (request) => (await session(request))?.user ?? null, serial, hooks.push);
 
   const join = async (space: Space, user: string, role: Role) => {
@@ -518,6 +521,12 @@ export function accounts(files: Files, providers: Provider[] = [], hooks: Hooks 
         return lock;
       });
     },
+
+    /**
+     * Counts one request a space's plugin makes with a key the site holds, against the day's limits for the space
+     * and for all its owner's spaces (secret-use.ts): nothing when it may go, or the words to refuse it with.
+     */
+    secretUse: (name: string, caps: SecretCaps | string): Promise<string | undefined> => siteKeys.use(name, caps),
 
     /** Whether a space by this name exists: for a host to ask before waking it for a public route. */
     async exists(name: string): Promise<boolean> {
