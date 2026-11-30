@@ -58,7 +58,7 @@ export async function routeRequest(request: Request, path: string): Promise<Rout
     } catch {}
   } else if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
     // Read as a browser's form is (sw/routes/plugins.js): string fields, repeated ones as a list, files left out.
-    const data = await new Response(body, { headers: { "content-type": type } }).formData().catch(() => undefined);
+    const data = await new Response(body as Uint8Array<ArrayBuffer>, { headers: { "content-type": type } }).formData().catch(() => undefined);
     if (data) {
       const fields = new Map<string, string | string[]>();
       for (const [name, value] of data) {
