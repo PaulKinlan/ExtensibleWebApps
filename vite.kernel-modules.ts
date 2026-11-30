@@ -14,6 +14,19 @@
 // the modules it uses. A module with no manifest, or a manifest with a key or
 // value the kernel doesn't know, stops the build.
 //
+// A manifest also describes the methods of the services its module gives
+// (`methods`: each one's arguments, what it returns, the permission it needs,
+// and its `params` if agents may call it as a tool). The module's code reads
+// them from there, so the two can't disagree. They stay out of the kernel's
+// own file: from them the build makes the tool index, `virtual:tool-index`,
+// which only what lists tools reads (std/tools/described.ts), so a list of
+// tools starts no module. The two services of the core that are fetched when
+// first used, authoring and net, are described the same way, in
+// src/kernel/authoring.json and src/kernel/net.json. A module that starts
+// with every kernel (`"starts": "always"`) is never waiting to start, so its
+// methods stay in its code: in its manifest they would be read by nothing,
+// and add to the kernel's own file.
+//
 // A module whose manifest says `"only": "server"` adds something only a
 // space's server can use (a door). The browser's kernel is built without it:
 // not its manifest, not a file to fetch. So such a module costs an app
@@ -34,8 +47,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
+import { checkSchema } from "./src/kernel/schema.ts";
 
 const ID = "virtual:kernel-modules";
+const TOOLS_ID = "virtual:tool-index";
+/** The core's services whose code is fetched when first used (`later` in src/kernel/kernel.ts): each has src/kernel/<name>.json describing its methods. */
+const CORE_LATER = ["authoring", "net"];
 /** The mark in every built kernel that a project's own kernel.json goes after, as base64 (scripts/project-kernel.mjs). */
 export const STAMP = "site:kernel.json=";
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -95,6 +112,77 @@ export interface ModuleManifest {
   doors?: string[];
   starts?: "always" | "space" | "account";
   only?: "server";
+  /** The methods of the services it gives, by service: what the module's code hands the kernel as each service's `methods`. */
+  methods?: Record<string, Record<string, MethodDoc>>;
+}
+
+/** A method as a manifest describes it: MethodDoc in src/kernel/remote.ts. */
+export interface MethodDoc {
+  args: string;
+  returns: string;
+  needs?: string;
+  reviewed?: boolean;
+  description: string;
+  params?: { name: string; schema: Record<string, unknown>; optional?: boolean; names?: string; recordOf?: string }[];
+  quiet?: boolean;
+}
+
+/** What a method's description must and may have, and each one's type. */
+const METHOD: Record<string, { type: string; required?: boolean }> = {
+  args: { type: "string", required: true },
+  returns: { type: "string", required: true },
+  description: { type: "string", required: true },
+  needs: { type: "string" },
+  reviewed: { type: "boolean" },
+  quiet: { type: "boolean" },
+  params: { type: "object" },
+};
+const PARAM: Record<string, { type: string; required?: boolean }> = {
+  name: { type: "string", required: true },
+  schema: { type: "object", required: true },
+  optional: { type: "boolean" },
+  names: { type: "string" },
+  recordOf: { type: "string" },
+};
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
+/** Holds an object to a list of keys and their types: a key that isn't one of them, a wrong type or a missing one throws, saying where. */
+function shaped(value: unknown, shape: Record<string, { type: string; required?: boolean }>, where: string): void {
+  if (!isObject(value)) throw new Error(`${where} must be an object`);
+  for (const [key, v] of Object.entries(value)) {
+    if (!Object.hasOwn(shape, key)) throw new Error(`${where}: ${JSON.stringify(key)} isn't something it may say (it may have ${Object.keys(shape).join(", ")})`);
+    if (typeof v !== shape[key].type || v === null) throw new Error(`${where}: ${key} must be ${shape[key].type === "object" ? "an object or a list" : `a ${shape[key].type}`}`);
+  }
+  for (const [key, { required }] of Object.entries(shape)) if (required && !Object.hasOwn(value, key)) throw new Error(`${where} needs ${key}`);
+}
+
+/**
+ * The `methods` of a manifest, checked: each service is one of `services`, and each method says its args, what it
+ * returns and a description, with nothing the kernel doesn't know. `file` names the manifest in what is thrown.
+ */
+export function describedMethods(methods: unknown, services: string[], file: string): Record<string, Record<string, MethodDoc>> {
+  if (!isObject(methods)) throw new Error(`${file}: methods must be an object of services, each an object of its methods`);
+  for (const [service, described] of Object.entries(methods)) {
+    if (!services.includes(service)) throw new Error(`${file}: methods describes ${service}, which isn't one of its services (${services.join(", ") || "it lists none"})`);
+    if (!isObject(described)) throw new Error(`${file}: methods.${service} must be an object of its methods`);
+    for (const [method, doc] of Object.entries(described)) {
+      const where = `${file}: methods.${service}.${method}`;
+      shaped(doc, METHOD, where);
+      const params = (doc as { params?: unknown }).params;
+      if (params === undefined) continue;
+      if (!Array.isArray(params)) throw new Error(`${where}: params must be a list`);
+      params.forEach((param, i) => {
+        shaped(param, PARAM, `${where}: params[${i}]`);
+        // As a collection's schema is checked (src/kernel/schema.ts): a list of tools hands it to a model, and a call is checked against it.
+        checkSchema(param.schema, `${where}: params[${i}].schema`);
+      });
+      const names = params.map((p) => p.name);
+      if (new Set(names).size !== names.length) throw new Error(`${where}: params names an argument twice`);
+      const late = params.findIndex((p, i) => p.optional && params.slice(i + 1).some((q) => !q.optional));
+      if (late >= 0) throw new Error(`${where}: ${names[late]} is optional, but an argument after it isn't (only trailing arguments can be left out)`);
+    }
+  }
+  return methods as Record<string, Record<string, MethodDoc>>;
 }
 
 /** A module's manifest, checked: only the keys above, each a list of names (and `starts` one of its values). */
@@ -108,7 +196,12 @@ export function moduleManifest(name: string, root = process.cwd()): ModuleManife
       if (!STARTS.includes(value as string)) throw new Error(`std/${name}/module.json: starts must be ${STARTS.map((s) => JSON.stringify(s)).join(" or ")}`);
     } else if (key === "only") {
       if (value !== "server") throw new Error(`std/${name}/module.json: only must be "server" (a module the browser's kernel is built without), or left out`);
-    } else if (!(ADDS as readonly string[]).includes(key)) throw new Error(`std/${name}/module.json: ${JSON.stringify(key)} isn't a setting (it may have ${[...ADDS, "starts", "only"].join(", ")})`);
+    } else if (key === "methods") {
+      // A module that starts with every kernel is never waiting to start, so nothing would read its methods from here,
+      // and it is part of the kernel's own file, which they would only add to: its code describes them.
+      if ((json as ModuleManifest).starts === "always") throw new Error(`std/${name}/module.json: a module that starts with every kernel describes its methods in its code, not in methods here (they would add to the kernel's own file, and no list of tools reads them before it starts)`);
+      describedMethods(value, ((json as ModuleManifest).services ?? []) as string[], `std/${name}/module.json`);
+    } else if (!(ADDS as readonly string[]).includes(key)) throw new Error(`std/${name}/module.json: ${JSON.stringify(key)} isn't a setting (it may have ${[...ADDS, "starts", "only", "methods"].join(", ")})`);
     else if (!Array.isArray(value) || value.some((v) => typeof v !== "string" || !v) || new Set(value).size !== value.length) throw new Error(`std/${name}/module.json: ${key} must be a list of names, each once`);
   }
   return json as ModuleManifest;
@@ -128,6 +221,38 @@ export function moduleManifests(root = process.cwd()): Record<string, ModuleMani
   return manifests;
 }
 
+/** A core service's description (src/kernel/<name>.json), checked: `methods` for that one service, and nothing else. */
+export function coreMethods(name: string, root = process.cwd()): Record<string, MethodDoc> {
+  const file = `src/kernel/${name}.json`;
+  if (!existsSync(resolve(root, file))) throw new Error(`The ${name} service is fetched when first used, so its methods are described in ${file}: that file is missing`);
+  const json = JSON.parse(readFileSync(resolve(root, file), "utf8")) as unknown;
+  if (!isObject(json) || Object.keys(json).join() !== "methods") throw new Error(`${file} must be { "methods": { "${name}": { … } } }`);
+  const methods = describedMethods(json.methods, [name], file);
+  if (!methods[name]) throw new Error(`${file} must describe ${name}`);
+  return methods[name];
+}
+
+/** A method as a list of tools needs it: no more than a tool is made from. */
+export type ToolDoc = Pick<MethodDoc, "returns" | "description" | "needs" | "reviewed" | "params">;
+
+/**
+ * The tool index: every method agents may call as a tool (one that describes its `params`) of every service whose
+ * code isn't running until it is used, by service. The services of the modules `names` lists, and the core's two.
+ * A list of tools reads a service that hasn't started from here, and so starts nothing (std/tools/described.ts).
+ */
+export function toolIndex(names: string[], manifests: Record<string, ModuleManifest>, root = process.cwd()): Record<string, Record<string, ToolDoc>> {
+  const index: Record<string, Record<string, ToolDoc>> = {};
+  const add = (service: string, methods: Record<string, MethodDoc>) => {
+    const tools = Object.entries(methods)
+      .filter(([, doc]) => doc.params)
+      .map(([method, { returns, description, needs, reviewed, params }]) => [method, { returns, description, ...(needs === undefined ? {} : { needs }), ...(reviewed === undefined ? {} : { reviewed }), params }]);
+    if (tools.length) index[service] = Object.fromEntries(tools);
+  };
+  for (const name of CORE_LATER) add(name, coreMethods(name, root));
+  for (const name of names) for (const [service, methods] of Object.entries(manifests[name].methods ?? {})) add(service, methods);
+  return index;
+}
+
 /**
  * `split`: each module is a file of its own that the kernel fetches when it is first used (the browser's kernel),
  * but for the ones whose manifests say they start with every kernel, which are part of the kernel's own file.
@@ -137,8 +262,17 @@ export function moduleManifests(root = process.cwd()): Record<string, ModuleMani
 export function kernelModules({ split = false }: { split?: boolean } = {}): Plugin {
   return {
     name: "kernel-modules",
-    resolveId: (id) => (id === ID ? `\0${ID}` : undefined),
+    resolveId: (id) => (id === ID || id === TOOLS_ID ? `\0${id}` : undefined),
     load(id) {
+      if (id === `\0${TOOLS_ID}`) {
+        const root = process.cwd();
+        const listed = listedModules(root);
+        const manifests = moduleManifests(root);
+        for (const name of listed) this.addWatchFile(resolve(root, "std", name, "module.json"));
+        for (const name of CORE_LATER) this.addWatchFile(resolve(root, "src", "kernel", `${name}.json`));
+        // As a string the engine reads as JSON: quicker to start than the same text as code.
+        return `export default JSON.parse(${JSON.stringify(JSON.stringify(toolIndex(listed.filter((name) => !split || manifests[name].only !== "server"), manifests, root)))});\n`;
+      }
       if (id !== `\0${ID}`) return;
       const root = process.cwd();
       this.addWatchFile(resolve(root, "kernel.json"));
@@ -153,8 +287,10 @@ export function kernelModules({ split = false }: { split?: boolean } = {}): Plug
       // made once the kernel has arrived (scripts/first-draw.mjs shows the round trip).
       const within = (name: string) => !split || manifests[name].starts === "always";
       const imports = names.map((name, i) => (within(name) ? `import m${i} from ${path(name)};` : "")).filter(Boolean);
+      // What the kernel knows of a module before it runs: what it adds, never how its methods read (the tool index has those).
+      const brief = ({ methods: _described, ...adds }: ModuleManifest) => adds;
       const entry = (name: string, i: number) =>
-        `{ name: ${JSON.stringify(name)}, manifest: ${JSON.stringify(manifests[name])}, ${within(name) ? `module: m${i}` : `load: () => import(${path(name)}).then((m) => m.default)`} }`;
+        `{ name: ${JSON.stringify(name)}, manifest: ${JSON.stringify(brief(manifests[name]))}, ${within(name) ? `module: m${i}` : `load: () => import(${path(name)}).then((m) => m.default)`} }`;
       // What a project wrote after the mark, if this copy of the kernel is a project's. The mark is read at
       // run time (never folded away by the build), so the text after it can change in the built file.
       const stamped = `const mark = ${JSON.stringify(STAMP)};\nconst own = mark.slice(${STAMP.length});\nconst site = own ? JSON.parse(atob(own)) : undefined;`;

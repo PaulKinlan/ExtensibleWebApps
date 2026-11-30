@@ -50,7 +50,7 @@ import { part } from "./part";
 import type { Kernel } from "./services/index";
 import type { Sharing } from "./authoring";
 import type { Host } from "./hosts";
-import type { ServiceProvider } from "./remote";
+import { standIn, type ServiceProvider } from "./remote";
 import type { RouteRequest, RouteResponse } from "./routes";
 import { RESERVED } from "./manifest";
 import { declaredHooks, defineHook, type HookSpec } from "./hooks";
@@ -239,22 +239,14 @@ export function loadModules(
   const plugins = new Map<string, { name: string; inject: string[]; apply(ctx: any): void }>();
   let late = false;
 
-  /** A service's stand-in until its module runs: it has no methods of its own, and `load` starts the module. */
-  const standIn = (module: string, name: string): ServiceProvider => ({
-    description: "",
-    methods: {},
-    capability: () => undefined,
-    call: () => {
-      throw new Error(`The ${name} service isn't running yet`);
-    },
-    load: () => start(module),
-  });
+  /** A service's stand-in until its module runs: `load` starts the module. */
+  const waiting = (module: string, name: string) => standIn(name, () => start(module));
   const await_ = (module: string) => () => start(module);
   /** Puts back what says a module is there but not running: its services' stand-ins and its hooks' names. */
   const declare = ({ name, manifest }: ModuleEntry) => {
     for (const service of manifest.services ?? []) {
       RESERVED.add(service);
-      if (!Object.hasOwn(services, service)) services[service] = standIn(name, service);
+      if (!Object.hasOwn(services, service)) services[service] = waiting(name, service);
     }
     for (const hook of manifest.hooks ?? []) declaredHooks.set(hook, await_(name));
   };
@@ -276,7 +268,7 @@ export function loadModules(
           ctx.effect(() => {
             services[name] = provider;
             // Stopped, it is as it was before it ran: there, and started by whoever uses it next.
-            return () => void (services[name] = standIn(module.name, name));
+            return () => void (services[name] = waiting(module.name, name));
           }, `service ${name}`);
           ctx.provide(cordisName(name), provider);
         },
@@ -419,8 +411,8 @@ export function loadModules(
     /** Settles once every module that starts with the kernel has started or failed. */
     ready,
     account,
-    /** Starts every module the site lists: for what describes the whole kernel (its reference, an agent's tools). Ones that fail are in the trace. */
-    all: () => Promise.all(entries.map((entry) => start(entry.name).catch(() => {}))).then(() => {}),
+    /** Starts every module the site lists: only for the kernel's reference, which describes them all (kernel.ts). Ones that fail are in the trace. */
+    all: () => Promise.all(entries.map((entry) => start(entry.name).catch(() => {}))),
     /** Starts the module that adds a page command, a message type or a door, if one says it does: undefined if none does. */
     command: need("commands"),
     message: need("messages"),

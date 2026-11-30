@@ -1,0 +1,239 @@
+{
+  "methods": {
+    "authoring": {
+      "source": {
+        "args": "(id)",
+        "returns": "{ id, name, code }",
+        "needs": "plugins:read",
+        "description": "The code of a plugin the caller's app links, or of one of the person's own for it, on or off.",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The plugin's id" } }
+        ]
+      },
+      "copy": {
+        "args": "(id)",
+        "returns": "{ id, name, code }",
+        "needs": "plugins:author",
+        "description": "A copy of a plugin the caller's app links, with an id and name of its own so it can run beside the original, and its templates read from where the original lives."
+      },
+      "mine": {
+        "args": "()",
+        "returns": "[{ id, name, description, version?, integrity?, permissions, places, on, shared, everywhere, agent, updateAvailable, addedPermissions, error? }]",
+        "needs": "plugins:author",
+        "description": "The person's own plugins for the caller's app. In a space, shared says which are the space's plugins. everywhere says which ones they use in every app (kept once, and on or off in all of them). updateAvailable and addedPermissions say when a registry package has an update and what new permissions it asks for. error says why one can't run: its manifest can't be read, or it needs a service nothing here provides (and which registry package does).",
+        "params": []
+      },
+      "add": {
+        "args": "(url, { everywhere, integrity }?)",
+        "returns": "{ ok: true, id } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Adds a plugin from this site, such as one in the registry at /packages/, to the person's own for the caller's app, with the files its manifest lists, verifying its SHA-256 integrity when present and once they accept a review that shows its code and what it asks for. It is added off: turn it on with turn(). With { everywhere: true } it is added for every app the person opens on this device, and the review says so.",
+        "params": [
+          { "name": "url", "schema": { "type": "string", "description": "The plugin's .js file on this site: /packages/clock/clock.js" } },
+          { "name": "options", "optional": true, "schema": { "type": "object", "description": "{ everywhere: true, integrity?: 'sha256-...' }" } }
+        ]
+      },
+      "update": {
+        "args": "(id)",
+        "returns": "{ ok: true, id, addedPermissions, version } or { ok: false, error }",
+        "needs": "plugins:author",
+        "reviewed": true,
+        "description": "Updates an installed registry plugin to the site's current version after verifying its SHA-256 integrity and showing a review card that highlights any newly added permissions (or the code diff when permissions are unchanged).",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The id of one of the person's own plugins from the registry" } }
+        ]
+      },
+      "backup": {
+        "args": "(options?)",
+        "returns": "{ ok: true, format, version, exportedAt, summary, files, file? } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Exports the person's entire local device OPFS profile (collections, plugins, plugin-data, user plugins, moves, grants and settings, strictly excluding secrets.json and sync session marks). With `{ download: true }` right after a click, downloads the backup as a JSON file.",
+        "params": [
+          { "name": "options", "optional": true, "schema": { "type": "object", "description": "{ download: true } to save a browser download right after a click" } }
+        ]
+      },
+      "restore": {
+        "args": "(archive?)",
+        "returns": "{ ok: true, collections, plugins, files } or { ok: false, cancelled?, error }",
+        "needs": "plugins:author",
+        "reviewed": true,
+        "description": "Restores a local device OPFS profile backup after checking every path and showing a single review card summarizing the collections and plugins in it. Without `archive` (right after a click), opens the file chooser to pick a `.json` backup.",
+        "params": [
+          { "name": "archive", "optional": true, "schema": { "type": "object", "description": "A backup object from authoring.backup(), or omit right after a click to pick a file" } }
+        ]
+      },
+      "turn": {
+        "args": "(id, on)",
+        "returns": "{ ok: true, also: [{ id, name }] } or { ok: false, error }",
+        "needs": "plugins:manage",
+        "description": "Turns one of the person's own plugins for the caller's app on or off. Turning one on turns on the person's plugins that provide the services it needs, and turning one off turns off theirs that need a service only it provides: also lists those. The app's own plugins are switched with plugins.setEnabled.",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The id of one of the person's own plugins" } },
+          { "name": "on", "schema": { "type": "boolean", "description": "true to turn it on, false to turn it off" } }
+        ]
+      },
+      "page": {
+        "args": "()",
+        "returns": "{ space, places: [{ plugin, name, at, put, each, state, matches, fragile }], running: [{ id, name, user, unlocked }], samples: [{ href, title, id?, name?, description?, can?, places? }], inspect }",
+        "needs": "plugins:read",
+        "description": "The caller's page as Customize shows it: whether it is in a space, how each plugin's places went (drawn, waiting, declined, locked, no match, or slot when the page has its own slot of that name), which plugins run and which locked places each was let into, the samples the app offers (link rel=plugin-sample) with what each is and can do once on (read from its manifest), and whether it has inspect mode.",
+        "params": []
+      },
+      "packages": {
+        "args": "()",
+        "returns": "[{ id, name, description, version?, href, integrity?, permissions, can, added, updateAvailable, addedPermissions, linked, adds: [{ id, name, href, integrity? }] }]",
+        "needs": "plugins:read",
+        "description": "The site's plugin registry (/packages/): each package, its SHA-256 integrity, what its permissions let it do in words (can), whether the person has added it to this app, whether an update is available and what new permissions it requests, whether the app links it already (linked), and what adding it adds, in order.",
+        "params": []
+      },
+      "pick": {
+        "args": "()",
+        "returns": "{ ok: true, ids } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Opens the file chooser, right after the person clicks, and adds the plugin they pick (with any files it lists), or the agent (.agent.md), to their own for the caller's app, once they accept a review of its code. It is added off.",
+        "params": []
+      },
+      "unlock": {
+        "args": "(plugin, place)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Lets a plugin into a part of the page the app's author locked, once the person accepts a review that says so."
+      },
+      "lock": {
+        "args": "(plugin, place)",
+        "returns": "{ ok: true }",
+        "needs": "plugins:author",
+        "description": "Locks a part of the page again, for a plugin that was let into it."
+      },
+      "move": {
+        "args": "(plugin, place, to)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:manage",
+        "description": "Moves one of a plugin's places in the caller's app to another spot on the page, for this person: to is { at, put, order? } with put before, after, prepend or append, or null to put it back where the plugin said. A place that hides, replaces, draws in every match or changes another plugin's view can't be moved. The author's locks still hold at the new spot.",
+        "params": [
+          { "name": "plugin", "schema": { "type": "string", "description": "The plugin's id" } },
+          { "name": "place", "schema": { "type": "string", "description": "The name of one of its places" } },
+          { "name": "to", "schema": { "type": "object", "description": "{ at: CSS selector, put: before|after|prepend|append, order?: number }, or null" } }
+        ]
+      },
+      "arrange": {
+        "args": "(plugin?, place?)",
+        "returns": "true",
+        "needs": "plugins:read",
+        "description": "Starts the page's arrange mode, where the person sees every plugin's view that can move and drags or points it somewhere else; with a plugin (and place), that one is picked to move."
+      },
+      "layout": {
+        "args": "()",
+        "returns": "{ slots: [{ name, plugins }], parts: [{ selector, name, mark }], elements: [{ tag, attributes, about }] }",
+        "needs": "plugins:read",
+        "description": "Where plugins can go on the caller's page: the page's slots and which plugins draw in each, the parts its author named (ids, data-part, landmarks) with the mark that governs adding there (open, review or locked), and the ui-* elements a view can use.",
+        "params": []
+      },
+      "choose": {
+        "args": "(prompt?)",
+        "returns": "{ at, put, label } or null",
+        "needs": "plugins:author",
+        "description": "Asks the person to point at a spot on the page, and says where: a selector and before, after, prepend or append, ready for a place in a new plugin's manifest. null if they cancel.",
+        "params": [
+          { "name": "prompt", "optional": true, "schema": { "type": "string", "description": "Short prompt shown while the person points at a spot on the page" } }
+        ]
+      },
+      "inspect": {
+        "args": "()",
+        "returns": "true",
+        "needs": "plugins:read",
+        "description": "Starts the page's inspect mode, where the person points at a part to see which plugin drew it.",
+        "params": []
+      },
+      "share": {
+        "args": "(id)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "In a space: shares one of the person's own plugins with the other members, once they accept a review that shows its code. It reaches the others' devices turned off.",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The id of one of the person's own plugins" } }
+        ]
+      },
+      "unshare": {
+        "args": "(id)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "In a space: stops sharing a space plugin, once the person accepts a review. It goes from the other members' devices and stays here as theirs.",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The id of a plugin shared with the space" } }
+        ]
+      },
+      "everywhere": {
+        "args": "(id, on)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Keeps one of the person's own plugins for every app they open on this device (on true), once they accept a review that says what it can do in each, or brings one back to the caller's app alone (on false). A plugin of the same id that an app links, or that the person keeps for that app, runs there instead.",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The id of one of the person's own plugins" } },
+          { "name": "on", "schema": { "type": "boolean", "description": "true for every app, false for this app only" } }
+        ]
+      },
+      "save": {
+        "args": "(code, files?)",
+        "returns": "{ ok: true, id } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Saves a plugin (and any companion template/style files listed in its manifest's `files`) as one of the person's own for the caller's app, and turns it on, once they accept a review that shows its code and what it asks for. Code that opens with `---` frontmatter is saved as an agent of theirs (.agent.md).",
+        "params": [
+          { "name": "code", "schema": { "type": "string", "description": "The plugin's whole source: `export const manifest = { ... }` first, then `export default function (ctx) { ... }`" } },
+          { "name": "files", "optional": true, "schema": { "type": "object", "description": "Optional companion files listed in manifest.files, e.g. { \"view.html\": \"<template id=...>\" }" } }
+        ]
+      },
+      "components": {
+        "args": "()",
+        "returns": "[{ tag, attributes, about, html, everywhere }]",
+        "needs": "plugins:read",
+        "description": "The person's own reusable `ui-*` custom components for the caller's app.",
+        "params": []
+      },
+      "saveComponent": {
+        "args": "(tag, html, { everywhere }?)",
+        "returns": "{ ok: true, tag } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Saves a reusable `ui-*` template component (`<template>` with optional `<style>`, `{{attribute}}` holes and `<slot>`, and no `<script>`) for the caller's app (or every app when `everywhere: true`), once the person accepts a review. Plugins in the app can then use `<ui-...>` in their HTML views and templates.",
+        "params": [
+          { "name": "tag", "schema": { "type": "string", "description": "Custom element tag starting with `ui-`, e.g. `ui-rating-card` (not one of the platform's built-in `ui-*` names)" } },
+          { "name": "html", "schema": { "type": "string", "description": "Component HTML containing `<template>` (with optional `<style>`, `{{attr}}` holes, `<slot>`, and `<meta name=\"description\" content=\"...\">`)" } },
+          { "name": "options", "optional": true, "schema": { "type": "object", "description": "{ everywhere: true } to make the component available in every app" } }
+        ]
+      },
+      "removeComponent": {
+        "args": "(tag)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Removes one of the person's custom `ui-*` components for the caller's app, once they accept a review.",
+        "params": [
+          { "name": "tag", "schema": { "type": "string", "description": "The custom `ui-*` tag to remove" } }
+        ]
+      },
+      "remove": {
+        "args": "(id)",
+        "returns": "{ ok: true } or { ok: false, error }",
+        "needs": "plugins:author",
+        "description": "Removes one of the person's own plugins for the caller's app, once they accept a review.",
+        "params": [
+          { "name": "id", "schema": { "type": "string", "description": "The id of one of the person's own plugins" } }
+        ]
+      },
+      "file": {
+        "args": "(path)",
+        "returns": "the file's text",
+        "needs": "plugins:author",
+        "description": "A .js file in the caller's own folder or below it, such as the starting templates beside std/plugin-editor.js."
+      },
+      "check": {
+        "args": "(code)",
+        "returns": "{ ok: true, manifest: { id, name, description, scope }, permissions: [{ name, about }], replaces?: { id, name }, note? } or { ok: false, error }",
+        "needs": "plugins:read",
+        "description": "Reads a draft's manifest the way the kernel will, without running it, and says what each permission would let it do. When its id is one of the app's own plugins, which saving it would replace in this app, replaces names that plugin and note says to pick another id unless replacing it was asked for.",
+        "params": [
+          { "name": "code", "schema": { "type": "string", "description": "The draft plugin's whole source" } }
+        ]
+      }
+    }
+  }
+}

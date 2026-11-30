@@ -1,9 +1,27 @@
 {
-  "services": [
-    "follow"
-  ],
-  "commands": [
-    "follow"
-  ],
-  "starts": "account"
+  "services": ["follow"],
+  "commands": ["follow"],
+  "starts": "account",
+  "methods": {
+    "follow": {
+      "status": {
+        "args": "(app?)",
+        "returns": "{ on, name?, at?, error?, skipped, from, keys }",
+        "needs": "plugins:read",
+        "params": [
+          { "name": "app", "schema": { "type": "string", "description": "An app's folder (demos/trip), to hear which of its plugins came from the account; left out, the app open in the caller's tab" } }
+        ],
+        "description": "Whether this device follows an account (`on`: someone is signed in and the account answers), whose, when they last agreed (`at`), why the last try failed (`error`, in words for the person), the files too big to follow (`skipped`), the ids of the app's plugins and agents that came from the account (`from`), and whether their API keys follow them (`keys`: off, locked until this device is given what unlocks them, or on)."
+      },
+      "now": {
+        "args": "(app?)",
+        "returns": "{ on, name?, at?, error?, skipped, from, keys }",
+        "needs": "plugins:manage",
+        "params": [
+          { "name": "app", "schema": { "type": "string", "description": "As for status" } }
+        ],
+        "description": "Sends what changed here and brings what changed elsewhere now, rather than within the minute, then answers as status does."
+      }
+    }
+  }
 }

@@ -20,12 +20,17 @@
 // `ctx.call`, with the same reviews, so a tool can never do more than the
 // plugin holding it.
 //
+// Listing tools starts nothing: a service whose code isn't running yet is read
+// from the tool index (described.ts), and starts when one of its tools is
+// called.
+//
 // A kernel module (docs/layers.md): a site that lists `tools` in kernel.json has it, as `ctx.call("tools", …)`.
 
 import { grants } from "../../src/kernel/gate";
-import { callService, type MethodDoc, type Param, type ServiceProvider } from "../../src/kernel/remote";
+import { callService, type Param, type ServiceProvider } from "../../src/kernel/remote";
 import { validate, type Schema } from "../../src/kernel/schema";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
+import { describer } from "./described";
 
 /** A tool, in the shape `llm.complete` takes, plus where it goes. */
 export interface Tool {
@@ -60,7 +65,7 @@ function mayNeed(caps: Set<string>, needs: string): boolean {
   return false;
 }
 
-const make = ({ remote, whole }: ModuleKernel): ServiceProvider => {
+const make = ({ remote }: ModuleKernel): ServiceProvider => {
   /**
    * The names a `names` argument may take for this caller, by the gate's own
    * prefix rules; null when a wildcard covers the whole prefix. For `data:`
@@ -97,14 +102,14 @@ const make = ({ remote, whole }: ModuleKernel): ServiceProvider => {
 
   async function toolsFor(instance: string, dispatch: { trace?: string }): Promise<Entry[]> {
     const caps = remote.installed.get(base(instance))?.caps ?? new Set<string>();
-    // Every service's methods are read below, so every module the site lists is running first.
-    await whole();
     const collections = new Map<string, Collection>();
     if (remote.services.data) for (const c of ((await remote.services.data.call(instance, "collections", [], dispatch)) ?? []) as Collection[]) collections.set(c.name, c);
     const entries: Entry[] = [];
+    const described = await describer(remote.services);
     for (const [service, provider] of Object.entries(remote.services)) {
       if (NOT_TOOLS.has(service)) continue;
-      for (const [method, doc] of Object.entries(provider.methods) as [string, MethodDoc][]) {
+      // A service that hasn't started is read from the tool index, so listing tools starts none.
+      for (const [method, doc] of Object.entries(described(service, provider))) {
         if (!doc.params) continue;
         const review = doc.reviewed ? " The person may review the change first, so give a reason." : "";
         const make = (name: string, params: Param[], fixed: Record<string, unknown>, about = "") => {

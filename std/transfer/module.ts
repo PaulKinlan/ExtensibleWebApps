@@ -28,6 +28,7 @@ import { record } from "../../src/kernel/trace";
 import type { Host } from "../../src/kernel/hosts";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
+import { methods as described } from "./module.json";
 
 /** The largest file an import reads, and the most rows it writes. */
 const MAX_BYTES = 5_000_000;
@@ -227,36 +228,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "Import and export for the person: a collection of the app's to a CSV or JSON file, and a file they choose into a collection.",
-    methods: {
-      collections: {
-        args: "()",
-        returns: "[{ name, title, count, fields }]",
-        needs: "transfer",
-        params: [],
-        description: "The collections the caller's app's plugins own, which it can import into and export, with how many records each has and its fields.",
-      },
-      export: {
-        args: "(collection, format?)",
-        returns: "{ ok, file, count }",
-        needs: "transfer",
-        params: [
-          { name: "collection", schema: { type: "string", description: "The collection's name" } },
-          { name: "format", schema: { type: "string", enum: ["csv", "json"], description: "csv (the default) for a spreadsheet, json to keep every value as it is" }, optional: true },
-        ],
-        description: "Saves every record in the collection to a file the person downloads, such as expenses-2026-11-08.csv: a column for the id, each field, and when it was made and changed.",
-      },
-      import: {
-        args: "(collection, reason?)",
-        returns: "{ ok, file, added, replaced, skipped: [{ row, error }], ignored: [column] } or { ok: false, cancelled?, error }",
-        needs: "transfer",
-        reviewed: true,
-        params: [
-          { name: "collection", schema: { type: "string", description: "The collection's name" } },
-          { name: "reason", schema: { type: "string", description: "Why, in a sentence the person reads when they review the import" }, optional: true },
-        ],
-        description: "Asks the person for a CSV or JSON file and adds its rows to the collection, after one review of them all. Columns match fields by name or title; rows that don't fit the schema are skipped and listed; a row whose id is in the collection replaces that record. Only right after the person clicks, as the browser opens a file chooser only then.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.transfer,
     capability: () => "transfer",
     call: async (instance, method, args, dispatch) => {
       await collections.ready;

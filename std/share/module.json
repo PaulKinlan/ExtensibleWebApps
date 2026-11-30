@@ -1,8 +1,24 @@
 {
-  "services": [
-    "share"
-  ],
-  "hooks": [
-    "share:received"
-  ]
+  "services": ["share"],
+  "hooks": ["share:received"],
+  "methods": {
+    "share": {
+      "send": {
+        "args": "({ title?, text?, url? })",
+        "returns": "{ ok, via: \"share\" | \"clipboard\" } or { ok: false, cancelled?, error? }",
+        "needs": "share",
+        "params": [
+          { "name": "share", "schema": { "type": "object", "description": "What to share: a title, some text and a link, any of them. A link may be a screen of the app, such as book/42." } }
+        ],
+        "description": "Opens the system's share sheet with a link or some text, or copies it where there is none. Only right after the person clicks, as the browser asks."
+      },
+      "take": {
+        "args": "()",
+        "returns": "{ title?, text?, url? } or null",
+        "needs": "share",
+        "params": [],
+        "description": "What was shared to the plugin's tab, once: it is gone after, and the tab moves back to the app's own address. null when nothing is waiting."
+      }
+    }
+  }
 }

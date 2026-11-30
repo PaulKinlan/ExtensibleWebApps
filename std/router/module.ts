@@ -19,6 +19,7 @@
 import type { Host } from "../../src/kernel/hosts";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
 import type { ServiceProvider } from "../../src/kernel/remote";
+import { methods as described } from "./module.json";
 
 const base = (instance: string) => instance.split("@")[0];
 
@@ -67,22 +68,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "The screen an app's tab shows, from its address (app/book/42), so screens can be bookmarked and shared, and back and forward work.",
-    methods: {
-      current: {
-        args: "()",
-        returns: "{ tab, path, query }",
-        needs: "router",
-        params: [],
-        description: "The screen the plugin's tab shows: the reading list at `/demos/reading-list/book/42?tab=notes` is `{ path: \"/book/42\", query: { tab: \"notes\" } }`. The app's own address is `/`.",
-      },
-      go: {
-        args: "(path, { replace? }?)",
-        returns: "true",
-        needs: "router",
-        params: [{ name: "path", schema: { type: "string", description: "The screen, starting with /, with ?query if it has one: /book/42" } }],
-        description: "Moves the plugin's tab to another screen without loading the page, as a link to it would. With `replace`, back skips the screen it leaves.",
-      },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.router,
     capability: () => "router",
     call: async (instance, method, args, dispatch) => {
       const host = tabOf(instance);

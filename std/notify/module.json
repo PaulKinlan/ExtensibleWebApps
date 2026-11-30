@@ -1,5 +1,30 @@
 {
-  "services": [
-    "notify"
-  ]
+  "services": ["notify"],
+  "methods": {
+    "notify": {
+      "state": {
+        "args": "()",
+        "params": [],
+        "returns": "\"granted\", \"denied\", \"default\" or \"unsupported\"",
+        "needs": "notify",
+        "description": "Whether the person allowed this site's notifications: \"default\" means they haven't been asked yet."
+      },
+      "request": {
+        "args": "()",
+        "params": [],
+        "returns": "\"granted\", \"denied\", \"default\" or \"unsupported\"",
+        "needs": "notify",
+        "description": "Asks the person to allow notifications (call it right after a click in the app, from a button they pressed for it). The browser remembers the answer."
+      },
+      "show": {
+        "args": "({ title, body?, tag?, always?, to? })",
+        "params": [
+          { "name": "note", "schema": { "type": "object", "properties": { "title": { "type": "string", "description": "What happened, in a few words" }, "body": { "type": "string", "description": "A sentence more" }, "tag": { "type": "string", "description": "A notification with the same tag replaces this one" }, "always": { "type": "boolean", "description": "Show it even while the person is looking at the app" }, "to": { "type": "array", "description": "On a space's server: the ids of the members to tell (sync.members() has them). Left out, every member is told" } }, "required": ["title"] } }
+        ],
+        "returns": "true if it was shown",
+        "needs": "notify",
+        "description": "Shows a notification from one tab with the plugin's app open, when nobody is looking at the app (or `always`). False if the person hasn't allowed notifications, or is looking. At most 6 a minute for each plugin. From a plugin on a space's server, it is sent to the members' devices instead and arrives with every tab closed: true if it was sent to at least one device (each member turns notifications on for a device on their account page)."
+      }
+    }
+  }
 }

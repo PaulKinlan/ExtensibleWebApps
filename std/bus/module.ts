@@ -26,6 +26,7 @@
 import { grants } from "../../src/kernel/gate";
 import type { ServiceProvider } from "../../src/kernel/remote";
 import { service, type ModuleKernel } from "../../src/kernel/modules";
+import { methods as described } from "./module.json";
 
 const base = (instance: string) => instance.split("@")[0];
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -141,53 +142,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
 
   return {
     description: "Messages between agents, plugins and the person: inboxes with replies, topics, and questions on the board. A message is information, never permission.",
-    methods: {
-      send: {
-        args: "(to, message, { reply? }?)",
-        returns: "{ ok: true, id }, or with reply, the answer: { stopReason, text, value? }",
-        needs: "bus:send:<to>",
-        description: "Puts a message (text, or { text, data }) in an agent's or plugin's inbox. With reply: true it waits, up to 30 minutes, for the answer; an agent answers with what it says at the end of the run the message woke. Four may take part in a chain of messages, and a reply that would wait on itself (A waits on B, who would wait on A) is refused.",
-        params: [
-          { name: "to", schema: { type: "string", description: "Whose inbox" }, names: "bus:send:" },
-          { name: "message", schema: { type: "string", description: "What to say" } },
-          { name: "options", schema: { type: "object", properties: { reply: { type: "boolean", description: "Wait for the answer" } } }, optional: true },
-        ],
-      },
-      receive: { args: "()", returns: "[{ id, from, text, data?, reply }]", needs: "bus:inbox", description: "Takes the messages waiting in the caller's inbox, oldest first. Answer each one that wants a reply with bus.reply." },
-      reply: { args: "(id, { stopReason?, text, value? })", returns: "true", needs: "bus:inbox", description: "Answers a message the caller received. stopReason is completed (the default), steps (an agent ran out of steps), blocked, error, budget or cancelled." },
-      post: {
-        args: "(topic, message)",
-        returns: "{ ok: true, id }",
-        needs: "bus:post:<topic>",
-        description: "Posts to a topic. Agents that wake on the topic run, and readers hear bus:posted.",
-        params: [
-          { name: "topic", schema: { type: "string" }, names: "bus:post:" },
-          { name: "message", schema: { type: "string", description: "What to post" } },
-        ],
-      },
-      read: {
-        args: "(topic, since?)",
-        returns: "[{ id, from, text, at }]",
-        needs: "bus:read:<topic>",
-        description: "The topic's recent posts (the last 50), oldest first, or only those after the post `since`.",
-        params: [
-          { name: "topic", schema: { type: "string" }, names: "bus:read:" },
-          { name: "since", schema: { type: "string", description: "A post's id: only posts after it" }, optional: true },
-        ],
-      },
-      ask: {
-        args: "(question, choices?)",
-        returns: "{ answered: true, answer } or { answered: false }",
-        needs: "bus:ask",
-        description: "Asks the person a question on the board and waits for the answer, up to a day. With choices, the person picks one; otherwise they write an answer.",
-        params: [
-          { name: "question", schema: { type: "string", description: "The question, in one or two sentences" } },
-          { name: "choices", schema: { type: "array", items: { type: "string" }, description: "Up to six answers to pick from" }, optional: true },
-        ],
-      },
-      questions: { args: "()", returns: "[{ id, from, name, question, choices?, at }]", needs: "bus:board", description: "The questions waiting for the person from the plugins of the caller's app: its tab's app, for a tab-scoped board (from anyone, for a plugin no app links)." },
-      answer: { args: "(id, answer)", returns: "true", needs: "bus:board", description: "Gives the person's answer to a question. Only a board should call it, with what the person chose or wrote." },
-    },
+    // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
+    methods: described.bus,
     capability: (method, args) => {
       if (method === "send") return `bus:send:${String(args[0])}`;
       if (method === "post") return `bus:post:${String(args[0])}`;

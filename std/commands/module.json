@@ -1,10 +1,35 @@
 {
-  "services": [
-    "commands"
-  ],
-  "hooks": [
-    "commands:before",
-    "commands:changed",
-    "commands:ran"
-  ]
+  "services": ["commands"],
+  "hooks": ["commands:before", "commands:changed", "commands:ran"],
+  "methods": {
+    "commands": {
+      "add": {
+        "args": "({ id, title, description?, keys?, group?, args? })",
+        "returns": "true",
+        "description": "Adds (or replaces) one of the caller's commands. Use `ctx.commands.add(command, handler)`, which also listens for it. `keys` are up to 3 shortcuts such as \"Mod+K\" (Cmd on a Mac, Ctrl elsewhere); `args` is an object schema for what the handler takes."
+      },
+      "remove": {
+        "args": "(id)",
+        "returns": "true",
+        "description": "Removes one of the caller's commands. The `off()` that `ctx.commands.add` returns does this."
+      },
+      "list": {
+        "args": "()",
+        "returns": "[{ name, plugin, id, title, description?, keys?, group?, args? }]",
+        "needs": "commands",
+        "params": [],
+        "description": "The commands of the caller's app, sorted by group and title. Run one with `commands.run(name)`; `name` is `<plugin>/<id>`."
+      },
+      "run": {
+        "args": "(name, args?)",
+        "returns": "what the command's handler returns",
+        "needs": "commands",
+        "params": [
+          { "name": "name", "schema": { "type": "string", "description": "The command's name from commands_list, such as library/finish" } },
+          { "name": "args", "optional": true, "schema": { "type": "object", "description": "The command's arguments, if its listing has an args schema" } }
+        ],
+        "description": "Runs a command of the caller's app, with its own plugin's rights. `commands:before` can stop it first. Fails if the handler throws or takes longer than two minutes."
+      }
+    }
+  }
 }
