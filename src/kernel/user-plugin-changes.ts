@@ -516,10 +516,13 @@ export function userPluginChanges({ store, origin, list, setOn, plugin, tell }: 
     return m;
   };
 
-  /** Looks up expected SHA-256 integrity for a registry package URL in /packages/index.json when present. */
-  async function registryIntegrityOf(pathname: string): Promise<string | undefined> {
+  /**
+   * Looks up expected SHA-256 integrity for a registry package URL in /packages/index.json when present.
+   * `init` is how it is asked for: `{ cache: "reload" }` for the list as the server has it now (see fetchFiles).
+   */
+  async function registryIntegrityOf(pathname: string, init?: RequestInit): Promise<string | undefined> {
     try {
-      const response = await fetch(new URL("/packages/index.json", origin));
+      const response = await fetch(new URL("/packages/index.json", origin), init);
       if (!response.ok) return undefined;
       const data = (await response.json()) as { packages?: { href?: string; integrity?: string }[] };
       const match = data.packages?.find((p) => p.href === pathname);
@@ -614,19 +617,40 @@ export function userPluginChanges({ store, origin, list, setOn, plugin, tell }: 
   ): Promise<{ ok: true; files: File[]; source: string; integrity: string; version?: string; href: string } | { ok: false; error: string }> {
     const href = new URL(url, origin);
     if (href.origin !== origin || !(href.pathname.endsWith(".js") || isAgentFile(href.pathname))) return { ok: false, error: "Add a plugin's .js file, or an agent's .agent.md file, from this site" };
-    const get = async (u: URL) => {
-      const response = await fetch(u);
-      if (!response.ok) throw new Error(`${u.pathname} answered ${response.status}`);
-      return response.blob();
-    };
-    try {
+    const name = href.pathname.split("/").pop()!;
+    /** The plugin's file and the files it lists, with their fingerprint. `init` is how each is asked for. */
+    const read = async (init?: RequestInit) => {
+      const get = async (u: URL) => {
+        const response = await fetch(u, init);
+        if (!response.ok) throw new Error(`${u.pathname} answered ${response.status}`);
+        return response.blob();
+      };
       const source = await (await get(href)).text();
-      const name = href.pathname.split("/").pop()!;
       const manifest = await manifestOf(name, source);
       const companions: File[] = [];
       for (const fileName of manifest.files ?? []) companions.push({ name: fileName, data: await get(new URL(fileName, href)) });
-      const integrity = await computeIntegrity(source, companions);
-      const expected = expectedIntegrity ?? (await registryIntegrityOf(href.pathname));
+      return { source, manifest, companions, integrity: await computeIntegrity(source, companions) };
+    };
+    try {
+      let { source, manifest, companions, integrity } = await read();
+      let expected = expectedIntegrity ?? (await registryIntegrityOf(href.pathname));
+      if (expected && integrity !== expected) {
+        // The file and the list may be of two versions of the site, with nothing wrong with either. The service
+        // worker answers each from what it kept on an earlier visit, or from the server if it kept none (sw.js), so
+        // after a deploy one can be the old copy and the other the new. Both are asked for once more, as the
+        // server has them now (`cache: "reload"`, which the service worker and the browser's own cache both honour),
+        // and the plugin is refused only if those two disagree. If the list can't be fetched now, the one
+        // that didn't match still stands.
+        const listed = await registryIntegrityOf(href.pathname, { cache: "reload" });
+        if (listed) {
+          const now = await read({ cache: "reload" }).catch(() => undefined);
+          if (now) {
+            ({ source, manifest, companions, integrity } = now);
+            expected = listed;
+            if (integrity === expected) record({ kind: "lifecycle", name: "registry:revalidated", plugin: manifest.id, detail: `${href.pathname}: the file and the plugin list kept on this device were of different versions; both were fetched again` });
+          }
+        }
+      }
       if (expected && integrity !== expected) {
         record({ kind: "denied", name: "registry:integrity", plugin: manifest.id, detail: `${href.pathname}: expected ${expected}, got ${integrity}` });
         // The two fingerprints are in the trace for whoever runs the site; the person is told what happened and what to do.
