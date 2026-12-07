@@ -17,6 +17,8 @@ export const manifest = {
   description: "Shows one book on its own screen, at book/<id>, so a book can be linked to.",
   version: "1.0.0",
   permissions: ["ui", "router", "data:read:library", "share"],
+  // Named so both are fetched as the page arrives, not one after the other when this first calls them.
+  services: ["router", "share"],
   scope: "tab",
   order: 5,
 };

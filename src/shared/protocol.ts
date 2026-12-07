@@ -141,8 +141,9 @@ export type KernelToHost =
   | { t: "bound"; id: string; collection: string; title?: string; schema?: unknown; writable?: boolean; records?: Record<string, unknown>[]; error?: string }
   | { t: "record:result"; id: string; ok: boolean; recordId?: string; errors?: { path: string; message: string }[]; error?: string }
   /**
-   * The app's plugins are running: each link's plugin id, or why it isn't. Sent again whenever the
-   * person turns a user plugin on or off. `places` are the plugin's, `unlocked` the locked places the
+   * The app's plugins: each link's plugin id, or why it isn't running. Sent as soon as each is installed and
+   * its worker asked for, so the tab can draw their views as they come, and again when all are running
+   * (or have said why not); and again whenever the person turns a user plugin on or off. `places` are the plugin's, `unlocked` the locked places the
    * person let it into, and `user` marks a plugin the person added rather than the app's author.
    */
   | { t: "opened"; plugins: Opened[]; components?: { tag: string; html: string }[] };

@@ -30,7 +30,7 @@ import { Store } from "./store";
 import { switches } from "./switches";
 import { isolateHost } from "./isolate-host";
 import { agentFiles, asPlugin } from "./agents/linked";
-import { moves as makeMoves } from "./moves";
+import type { MovesStore } from "./moves";
 import { record, recent, setSink, startedAt, tap } from "./trace";
 import { checkApp, EVERYWHERE, userPlugins } from "./user-plugins";
 import type { Opened } from "../shared/protocol";
@@ -142,8 +142,23 @@ services.settings = plugins.service;
 const records = collections(root, store, hosts, remote, reviewed);
 const apps = makeApps(remote, hosts, plugins.isOff);
 const userAdded = userPlugins(store, where.origin, where.kind === "server" ? undefined : where.space);
-/** Where the person moved plugins' views in each app (moves.ts). */
-const moved = makeMoves(store);
+/**
+ * Where the person moved plugins' views in each app (moves.ts). Most apps are opened with nothing moved, so the
+ * code that reads, checks, applies and keeps moves is fetched when an app that has one opens, or the person
+ * makes the first: until then all the core knows is that the app's file of moves isn't there, or is empty.
+ */
+let mover: MovesStore | undefined;
+const moving = () => part("where you moved things", () => import("./moves")).then((m) => (mover ??= m.moves(store)));
+const moved: MovesStore = {
+  async get(app) {
+    if (mover) return mover.get(app);
+    const kept = await store.readJson<object | undefined>(`moves/${app.replace(/\//g, "~")}.json`, undefined);
+    return kept && Object.keys(kept).length ? (await moving()).get(app) : {};
+  },
+  set: async (app, plugin, place, to) => (await moving()).set(app, plugin, place, to),
+  // (Moves to apply came from `get`, which fetched the part.)
+  apply: (places, moves) => (moves && mover ? mover.apply(places, moves) : places),
+};
 /**
  * Spaces (sync with a space, its server's apps, members' shared plugins and reviews) are the spaces module's
  * (std/spaces/module.ts): it answers `sync` messages and lends the core what a space adds, here.
