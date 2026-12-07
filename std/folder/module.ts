@@ -189,7 +189,7 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
   const write = async (app: string, path: string, text: string | Uint8Array, base?: Handle) => {
     const { at, name } = await locate(app, path, true, base);
     const writable = await (await at.getFileHandle(name, { create: true })).createWritable();
-    await writable.write(text);
+    await writable.write(text as string | Uint8Array<ArrayBuffer>);
     await writable.close();
   };
 
