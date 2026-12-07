@@ -47,6 +47,7 @@ const CORE = [
   "routes.ts",
   "schema.ts",
   "secrets-card.ts",
+  "secrets-managed.ts",
   "secrets.ts",
   "services/files.ts",
   "services/hooks.ts",
@@ -87,6 +88,7 @@ const ON_DEMAND = [
   "review-batch.ts",
   "review-card.ts",
   "secrets-card.ts",
+  "secrets-managed.ts",
   "user-plugin-changes.ts",
 ];
 
