@@ -1,0 +1,58 @@
+# Code scanning: GitHub's CodeQL reads the JavaScript and TypeScript here for the mistakes that become
+# security holes (markup built from text, a path or an address taken from a request, a pattern that takes
+# forever on the wrong input) and lists what it finds under the repository's Security tab, "Code scanning".
+#
+# It runs when main changes and once a week, so a new kind of check GitHub adds is tried on code that
+# hasn't changed. It doesn't run on pull requests: a finding never stops a merge, it is a list someone
+# reads. The weekly health review reads it and puts what is real on the gap list.
+#
+# No build and no secrets: CodeQL reads the files as they are. vendor/ is other people's built code
+# (Mermaid), which their own projects scan.
+#
+# Nothing in the repository's settings needs changing for this on a public repository. If "Code scanning"
+# under Settings, "Code security" is ever switched to "Default setup", GitHub refuses this workflow's
+# results: keep it on "Advanced", or delete this file and use that instead.
+
+name: Code scanning
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Mondays at 05:17 UTC, before the weekly health review at 08:00 reads the results.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time: a newer main replaces a run still reading an older one.
+concurrency:
+  group: code-scanning-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: CodeQL (JavaScript and TypeScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # To list what it finds under the Security tab.
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          # The wider set: the security checks, and the ones with more false alarms that are still worth a read.
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - vendor
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"

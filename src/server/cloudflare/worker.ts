@@ -30,6 +30,7 @@ import type { Message } from "../../seams/index.ts";
 import { accounts } from "../auth/accounts.ts";
 import type { Role } from "../auth/roles.ts";
 import { pushHostsFrom } from "../auth/push.ts";
+import { type SecretCaps, secretCapsFrom } from "../auth/secret-use.ts";
 import type { PushAsk, Pushed } from "../../seams/index.ts";
 import { providersFrom } from "../auth/providers.ts";
 import { providerModules } from "../auth/providers/index.ts";
@@ -69,6 +70,9 @@ interface Env {
   /** Deployment-managed secrets for server plugins: JSON map (`DEPLOYMENT_SECRETS`) or `EWA_SECRET_<NAME>` vars (src/kernel/secrets.ts). */
   DEPLOYMENT_SECRETS?: string;
   DEPLOYMENT_SECRET_DAILY_CAP?: string;
+  /** The most requests with those keys in a day, for one space and for one account's spaces together (src/server/auth/secret-use.ts). */
+  DEPLOYMENT_SECRET_SPACE_DAILY_CAP?: string;
+  DEPLOYMENT_SECRET_ACCOUNT_DAILY_CAP?: string;
   [key: `EWA_SECRET_${string}`]: string | undefined;
 }
 
@@ -263,6 +267,11 @@ class PluginHost extends RpcTarget {
   deploymentSecrets(name: string): { value: string; hosts: string[]; dailyCap?: number } | undefined {
     return deploymentSecretFromEnv(this.env as unknown as Record<string, unknown>, name);
   }
+
+  /** Counts one request with such a key for this space and its owner, with the accounts (src/server/auth/secret-use.ts). */
+  deploymentSecretUse(): Promise<string | undefined> {
+    return this.env.ACCOUNTS.getByName("accounts").secretUse(this.space, secretCapsFrom(this.env as unknown as Record<string, unknown>));
+  }
 }
 
 type Delivery = { ok: true; id: string } | { ok: false; error: string } | null;
@@ -318,6 +327,9 @@ export class Space extends DurableObject<Env> {
     if (this.env.DEPLOYMENT_SECRETS !== undefined) out.DEPLOYMENT_SECRETS = this.env.DEPLOYMENT_SECRETS;
     if (this.env.DEPLOYMENT_SECRET_DAILY_CAP !== undefined) out.DEPLOYMENT_SECRET_DAILY_CAP = this.env.DEPLOYMENT_SECRET_DAILY_CAP;
     for (const [k, v] of Object.entries(this.env)) if (k.startsWith("EWA_SECRET_") && typeof v === "string") out[k] = v;
+    // The private hosts the deployment lets through (for tests under wrangler dev): the kernel's net.fetch reads an
+    // address before its request reaches the guard below, and must let the same ones by, as the Node server's does.
+    if (this.env.ALLOW_PRIVATE_HOSTS !== undefined) out.ALLOW_PRIVATE_HOSTS = this.env.ALLOW_PRIVATE_HOSTS;
     return out;
   }
 
@@ -448,6 +460,11 @@ export class Accounts extends DurableObject<Env> {
   /** Whether a space by this name exists. */
   async exists(space: string): Promise<boolean> {
     return this.auth.exists(space);
+  }
+
+  /** Counts one request a space's plugin makes with a key the site holds: the words to refuse it with, or nothing. */
+  async secretUse(space: string, caps: SecretCaps | string): Promise<string | undefined> {
+    return this.auth.secretUse(space, caps);
   }
 
   /** The email addresses a space's members gave: the only ones its server plugins may email. */
