@@ -291,7 +291,7 @@ function clipOf(buffer: AudioBuffer, rate: number): Clip {
 
 function bufferOf(context: BaseAudioContext, input: Float32Array[], rate: number): AudioBuffer {
   const buffer = context.createBuffer(input.length, Math.max(1, input[0].length), rate);
-  input.forEach((data, c) => buffer.copyToChannel(data, c));
+  input.forEach((data, c) => buffer.copyToChannel(data as Float32Array<ArrayBuffer>, c));
   return buffer;
 }
 
