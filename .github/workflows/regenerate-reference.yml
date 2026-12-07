@@ -32,9 +32,10 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # On a pull request only the newest head matters: a newer run stops the older one.
+    # On a pull request only the newest head matters: a newer run stops the older one. The group says `pr-`, so no
+    # branch name (a fork's own `main`, say) can make it the same as the group of the job that writes to main.
     concurrency:
-      group: regenerate-reference-${{ github.head_ref || github.ref }}
+      group: regenerate-reference-pr-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
