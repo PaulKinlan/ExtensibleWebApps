@@ -11,7 +11,8 @@
 //
 // Secrets are kept with the app's data in `secrets.json`. On a space's server,
 // a key not in `secrets.json` may also come from the deployment (`env().deploymentSecrets`),
-// behind the same `secret:<name>` capability, host allowlist and daily cap.
+// behind the same `secret:<name>` capability, host allowlist and daily limits: that half is
+// secrets-managed.ts, fetched only where a host provides such keys, so never by a browser.
 
 import { env } from "./env";
 import type { Hosts } from "./hosts";
@@ -21,8 +22,6 @@ import type { Store } from "./store";
 import { record } from "./trace";
 
 const FILE = "secrets.json";
-const USAGE = "server/secrets-usage.json";
-const DAILY_CAP = 500;
 const NAME = /^[a-z][a-z0-9-]{0,40}$/;
 const HOST = /^(?:[a-z0-9-]+\.)*[a-z0-9-]+(?::\d{1,5})?$/;
 
@@ -40,7 +39,6 @@ export interface ManagedSecret extends Secret {
 
 type Cards = ReturnType<typeof import("./secrets-card").cards>;
 
-const base = (instance: string) => instance.split("@")[0];
 const isServer = () => {
   try {
     return env().kind === "server";
@@ -64,45 +62,18 @@ export function secrets(store: Store, hosts: Hosts, nameOf: (plugin: string) => 
   const cards = () =>
     (making ??= part("the card that asks for a key", () => import("./secrets-card")).then((m) => (made = m.cards(hosts, nameOf, (name, secret) => ((kept[name] = secret), void persist()))), (error) => ((making = undefined), Promise.reject(error))));
 
-  async function managed(name: string, plugin?: string): Promise<ManagedSecret | undefined> {
-    if (!NAME.test(name) || !plugin) return undefined;
-    const origin = originOf?.(base(plugin));
-    if (isServer() ? origin !== "server" : origin !== "app" && origin !== "server") return undefined;
-    let lookup: ReturnType<typeof env>["deploymentSecrets"];
+  /** The keys the site holds, on a host that provides them (a space's server): a part of its own, which a browser never fetches. */
+  let site: Promise<ReturnType<typeof import("./secrets-managed").managedSecrets>> | undefined;
+  const siteKeys = () => {
     try {
-      lookup = env().deploymentSecrets;
+      if (!env().deploymentSecrets) return undefined;
     } catch {
       return undefined;
     }
-    const found = (await lookup?.(name)) as { value?: unknown; hosts?: unknown; dailyCap?: unknown } | undefined;
-    if (!found || typeof found.value !== "string" || !found.value || !Array.isArray(found.hosts)) return undefined;
-    const allowed = found.hosts.filter((h): h is string => typeof h === "string").map((h) => h.trim().toLowerCase()).filter((h) => HOST.test(h));
-    if (!allowed.length) return undefined;
-    const cap = typeof found.dailyCap === "number" && Number.isFinite(found.dailyCap) && found.dailyCap >= 0 ? Math.floor(found.dailyCap) : undefined;
-    return { value: found.value, hosts: allowed, managed: true, ...(cap !== undefined && { dailyCap: cap }) };
-  }
-
-  let usageQueue: Promise<void> = Promise.resolve();
-  let usage: { day: string; used: Record<string, number> } | undefined;
-  function countManaged(instance: string, trace?: string, cap = DAILY_CAP): Promise<void> {
-    const id = base(instance);
-    const run = usageQueue.then(async () => {
-      const day = new Date().toISOString().slice(0, 10);
-      if (!usage) {
-        const s = await store.readJson<{ day?: string; used?: Record<string, number> }>(USAGE, {});
-        usage = { day, used: Object.assign(Object.create(null), s?.day === day && s.used && typeof s.used === "object" && !Array.isArray(s.used) ? s.used : {}) };
-      } else if (usage.day !== day) usage = { day, used: Object.create(null) };
-      const n = Number(usage.used[id]) || 0;
-      if (n >= cap) {
-        record({ kind: "denied", name: "secret:limit", plugin: id, trace, detail: `${cap} a day` });
-        throw new Error(`Plugin ${id} has reached the daily limit (${cap}) for deployment secrets`);
-      }
-      usage.used[id] = n + 1;
-      await store.writeJson(USAGE, usage).catch(() => {});
-    });
-    usageQueue = run.catch(() => {});
-    return run;
-  }
+    return (site ??= part("the keys the site holds", () => import("./secrets-managed")).then((m) => m.managedSecrets(store, originOf), (error) => ((site = undefined), Promise.reject(error))));
+  };
+  const managed = async (name: string, plugin?: string): Promise<ManagedSecret | undefined> => (await siteKeys())?.managed(name, plugin);
+  const countManaged = async (instance: string, trace?: string, cap?: number): Promise<void> => (await siteKeys())?.countManaged(instance, trace, cap);
 
   const service: ServiceProvider = {
     description: "API keys and tokens. A plugin never reads one: it asks the person for it by name, then uses it in requests it makes with net.fetch, which the kernel sends only to the hosts the secret was given for.",

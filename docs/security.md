@@ -62,6 +62,8 @@ A plugin that needs an API key asks for it by name (`secret:<name>`). The person
 
 A plugin that asks a language model through the `llm` service needs only the `llm` permission. It never sees the key, or which vendor's key it is.
 
+On a space's server there is nobody to type a key, so whoever runs the site can give it keys for its own server plugins, behind the same calls ([Keys the site holds](guide/site-keys.md)). Only plugins the site's own files gave the space may use one, and three limits for a day keep it from being spent by one corner of the site: for each plugin in a space, for each space, and for all the spaces one account owns. The last two are counted with the accounts, so making more spaces doesn't make more requests ([`src/server/auth/secret-use.ts`](../src/server/auth/secret-use.ts)). A request past a limit is refused before it is sent, with words that say what to do, and a limit that was mistyped refuses everything rather than nothing.
+
 ## 7. Everything is recorded, and nothing is final
 
 - **The trace** records every message, check and refusal, with timings, grouped by the action that started it. The workbench, the debug console and the hook tracer show it.
@@ -79,11 +81,21 @@ A space's server runs the same kernel and the same gate, so everything above hol
 - **Each server plugin is in an isolate of its own:** on Node a process under Node's permission model, with no files, no child processes and none of the server's environment; on Cloudflare a Dynamic Worker with no bindings. Without `network` it can't connect anywhere, and with it, it still can't reach the server's own network (loopback, private and metadata addresses are refused where each connection is made).
 - **Public routes are public.** Anyone may call a server plugin's route, from any site, and the plugin isn't told who. What it answers is shown with no script.
 - **Limits on what costs others.** A plugin sends at most 50 emails a day, to at most 10 addresses each, and a repeating job runs at most once a second.
+- **A server plugin's request never follows a redirect.** A request made through the kernel (`net.fetch`) that is answered with a redirect is refused, so a key in its headers can't be carried to an address nobody named.
 - **Sign-in keeps nothing that can leak.** Passkeys are checked with WebCrypto, sessions are `HttpOnly` cookies whose hash is all the server keeps, and a provider's token is thrown away once it has said who the person is.
+
+## 9. Around the app: the site's own defences
+
+Four things protect the site as a whole, apart from what keeps a plugin in its place.
+
+- **The page policy.** Every page is sent with Trusted Types, scripts only from the site's own files, no frames of other sites, and the device features no app uses turned off ([Installing, offline, and opening files](guide/installing-and-files.md), [`public/_headers`](../public/_headers)).
+- **Https only, for a day.** Every file is sent with `Strict-Transport-Security: max-age=86400`: a browser that has been here over https comes back over https for the next day, whatever link it follows. It is one day, for this host only, on purpose. A longer time, `includeSubDomains` and `preload` reach every other host under the same domain and a list built into browsers that takes months to leave, so they are the domain owner's to decide; [`tests/checks/transport-security.mjs`](../tests/checks/transport-security.mjs) holds the header to exactly this until they do.
+- **A plugin added from the site is the one the site listed.** Each plugin the site offers has a fingerprint of its files in `/packages/index.json`, and one whose files don't match is not added. A mismatch is checked once more against the server first, because just after a deploy a kept copy of the list or the file can be of the older version ([Plugin fingerprints](guide/plugin-fingerprints.md)).
+- **The code is scanned.** GitHub's CodeQL reads the JavaScript and TypeScript when main changes and once a week, and lists what it finds under the repository's Security tab ([`.github/workflows/code-scanning.yml`](../.github/workflows/code-scanning.yml)). Dependabot proposes dependency updates weekly.
 
 ## What it doesn't do yet
 
 - **Limits on a plugin's time or memory.** A plugin can't stall the kernel, because hooks that wait for an answer have time limits, but a busy plugin can slow its own worker. Switching it off stops it.
-- **Keys the deployment provides.** A key is always one the person gave, in their browser. A server holding an app's key, behind the same calls, isn't there yet.
+- **A site's key in the browser.** A key the site holds is used by its server plugins only ([Keys the site holds](guide/site-keys.md)). In a browser a key is always one the person gave, or the model key a space holds for its members.
 - **Delivering email.** A server plugin's mail is written to the space's outbox, not sent. Who a plugin may mail (anyone, or only the space's members) is still open.
-- **Signed plugins.** A plugin is trusted for what its manifest says it may do, not for who wrote it.
+- **Signed plugins.** A plugin is trusted for what its manifest says it may do, not for who wrote it. The fingerprint in the site's plugin list says a file is the one the site offered, not who wrote it.

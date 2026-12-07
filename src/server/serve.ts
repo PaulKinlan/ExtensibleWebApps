@@ -30,6 +30,7 @@ import { exportSpace, importSpace, transferRoute } from "./transfer.ts";
 import { gatewaysFrom, modelRoute, MODEL_TIMEOUT_MS } from "./space-model.ts";
 import { accept } from "./websocket.ts";
 import { headerRules } from "./header-rules.ts";
+import { NOT_COUNTED, secretCapsFrom } from "./auth/secret-use.ts";
 import { MCP_TIMEOUT_MS, mcpAddress, mcpRequest, mcpResponse, mcpStream, type Watch } from "./mcp.ts";
 import { createLiveMcpRelay } from "./live-mcp.ts";
 import { acpAddress, acpRequest, acpResponse, acpStream, acpWait, editorKey } from "./acp.ts";
@@ -147,6 +148,12 @@ export async function serve(options: Options): Promise<{ url: string; stop(): Pr
             void auth.notify(name, m.note, url).then(
               (value) => worker.postMessage({ t: m.t, id: m.id, value }),
               (error) => worker.postMessage({ t: m.t, id: m.id, value: { sent: 0, devices: 0, people: 0, reached: 0, problems: [String(error?.message ?? error)] } }),
+            );
+          // A plugin is about to use a key the site holds: the accounts count it for the space and its owner (auth/secret-use.ts).
+          if (m?.t === "secret-use")
+            void auth.secretUse(name, secretCapsFrom(process.env)).then(
+              (refused) => worker.postMessage({ t: m.t, id: m.id, value: { refused } }),
+              () => worker.postMessage({ t: m.t, id: m.id, value: { refused: NOT_COUNTED } }),
             );
           if (m?.t === "addresses" || m?.t === "members") {
             const asked: Promise<unknown> = m.t === "addresses" ? auth.addresses(name) : auth.members(name);

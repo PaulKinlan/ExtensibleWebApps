@@ -240,9 +240,17 @@ export function net(
       if (usesManaged) await secrets.countManaged(plugin, dispatch.trace, managedCap);
       const started = performance.now();
       const fetcher = where.fetch ?? fetch;
-      const response = await fetcher(url, { method: verb, headers, body, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(TIMEOUT) }).catch((error) => {
+      // A redirect is never followed: it would carry the request's headers, a key among them, to an address nobody named.
+      // A browser refuses one itself (`error`). Cloudflare's fetch has no `error`, so a server takes the redirect unfollowed
+      // (`manual`) and refuses it here, the same on Node.
+      const onServer = where.kind === "server";
+      const response = await fetcher(url, { method: verb, headers, body, credentials: "omit", redirect: onServer ? "manual" : "error", signal: AbortSignal.timeout(TIMEOUT) }).catch((error) => {
         throw new Error(`Couldn't reach ${host}: ${error instanceof Error ? error.message : error}`);
       });
+      if (onServer && [301, 302, 303, 307, 308].includes(response.status)) {
+        void response.body?.cancel().catch(() => {});
+        throw new Error(`Couldn't reach ${host}: it answered ${response.status}, sending the request on to another address, and net.fetch doesn't follow a redirect. Ask for the address it ends at instead.`);
+      }
       // An API that echoes the request back would hand the plugin its secret: take every secret used out of the answer.
       const hide = (value: string) => hideAll(value, redact);
       const text =
