@@ -14,6 +14,7 @@ export const manifest = {
   description: "Adds a page shared to the reading list as a book to read, with its link in the notes.",
   version: "1.0.0",
   permissions: ["share", "data:write:library"],
+  services: ["share"],
 };
 
 export default async function (ctx) {

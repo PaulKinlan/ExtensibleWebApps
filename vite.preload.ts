@@ -30,6 +30,9 @@ export function platformFiles(root: string, names: string[], code: (name: string
     const found = pattern.exec(host)?.[0];
     return found && names.includes(found) ? `/${found}` : undefined;
   };
+  /** The files a built file imports that aren't the kernel itself, which the page asks for anyway. */
+  const imported = (file: string) =>
+    [...code(file).matchAll(/\bfrom\s*"\.\/([\w.-]+\.js)"|\bimport\s*"\.\/([\w.-]+\.js)"/g)].map((m) => `assets/${m[1] ?? m[2]}`).filter((n) => names.includes(n) && !/^assets\/browser-/.test(n)).map((n) => `/${n}`);
   const modules: Record<string, string[]> = {};
   const std = join(root, "std");
   for (const name of existsSync(std) ? readdirSync(std).sort() : []) {
@@ -38,16 +41,17 @@ export function platformFiles(root: string, names: string[], code: (name: string
     const file = names.find((n) => new RegExp(`^assets/kernel-${name}-[\\w-]{8}\\.js$`).test(n));
     // A module with no file of its own starts with every kernel, inside the kernel's file.
     if (!file) continue;
-    // And the files it imports that aren't the kernel itself, which the page asks for anyway.
-    const imports = [...code(file).matchAll(/\bfrom\s*"\.\/([\w.-]+\.js)"|\bimport\s*"\.\/([\w.-]+\.js)"/g)].map((m) => `assets/${m[1] ?? m[2]}`).filter((n) => names.includes(n) && !/^assets\/browser-/.test(n));
-    const files = [file, ...imports].map((n) => `/${n}`);
+    const files = [`/${file}`, ...imported(file)];
     for (const service of (JSON.parse(readFileSync(manifest, "utf8")).services ?? []) as string[]) modules[service] = files;
   }
   const kernel = named(/assets\/browser-[\w-]{8}\.js/);
   // The part of the kernel that reads agent files (src/kernel/agents/file.ts), by the name the kernel imports it by.
   const reader = kernel && /import\("\.\/(file-[\w-]{8}\.js)"\)/.exec(code(kernel.slice(1)))?.[1];
   // And the part of the page's script that reads which loop an agent runs (src/shared/agent-runner.ts).
-  const agents = [reader && names.includes(`assets/${reader}`) ? `/assets/${reader}` : undefined, named(/assets\/agent-runner-[\w-]{8}\.js/)].filter((file): file is string => !!file);
+  // With the files the reader imports: the kernel has its own build of the part that reads which loop an agent runs,
+  // and a file named only inside another is asked for a round trip after it.
+  const readerFile = reader && names.includes(`assets/${reader}`) ? `assets/${reader}` : undefined;
+  const agents = [...(readerFile ? [`/${readerFile}`, ...imported(readerFile)] : []), named(/assets\/agent-runner-[\w-]{8}\.js/)].filter((file, at, all): file is string => !!file && all.indexOf(file) === at);
   return { kernel, runtime: named(/assets\/runtime-[\w-]{8}\.js/), netRuntime: named(/assets\/net-runtime-[\w-]{8}\.js/), agents, modules };
 }
 
