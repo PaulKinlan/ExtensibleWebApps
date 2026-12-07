@@ -25,15 +25,17 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: regenerate-reference-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+# Each job has its own rule for runs that overlap (below), so there is none for the workflow as a whole.
 
 jobs:
   untouched:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # On a pull request only the newest head matters: a newer run stops the older one.
+    concurrency:
+      group: regenerate-reference-${{ github.head_ref || github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,6 +61,13 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The runs that write to main take turns, one at a time, and none is cancelled: merges that land close
+    # together each wait in line (`queue: max`; without it a waiting run is cancelled when a newer one
+    # arrives). Two runs never push at once, and the last in line sees the newest main, so the file ends right.
+    concurrency:
+      group: regenerate-reference-main
+      queue: max
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,7 +90,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/api.md
           git commit -q -m "Regenerate docs/api.md"
-          # If main moved on while this ran, the run for the newer commit does the work (it cancels this one).
+          # If main moved on while this ran, the run for the newer commit, waiting its turn behind this one, does the work.
           # Any other refusal (main protected against this token, say) fails the run, so it is seen.
           if git push -q origin HEAD:main; then exit 0; fi
           git fetch -q origin main
