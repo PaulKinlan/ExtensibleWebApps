@@ -196,6 +196,8 @@ export type KernelToPlugin =
 export type PluginToKernel =
   | { t: "ready"; manifest: Manifest }
   | { t: "failed"; error: string }
+  /** Its default function has returned: what it listens to from the start, it now listens to. */
+  | { t: "started" }
   | { t: "on"; listener: number; name: string }
   | { t: "off"; listener: number }
   | { t: "hook:result"; id: number; ok: boolean; value?: unknown; error?: string }

@@ -117,6 +117,8 @@ export function apps(remote: RemotePlugins, hosts: Hosts, isOff: (id: string) =>
       pending = start(id, source, href, known).finally(() => installing.delete(id));
       installing.set(id, pending);
     }
+    // Another tab's open is installing it: this tab knows it as soon as it is installed, too.
+    else if (remote.installed.has(id)) known({ href, id });
     const error = await pending;
     if (error) {
       release(id, host.tab);

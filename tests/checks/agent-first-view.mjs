@@ -12,9 +12,10 @@
 //     started: the first view waited for the slowest plugin, an agent that draws nothing included. The kernel now
 //     says so as soon as each is installed and its worker asked for, and again at the end (src/kernel/apps.ts).
 //
-// The third means a person can press something before every plugin has started. So this also holds that the
-// first press on Chat is answered when it comes before the agent it is for is running: the message waits in the
-// agent's inbox (std/bus), and the agent reads its inbox as it starts (std/agents/runner.js).
+// The third means a person can press something before every plugin has started. What they do is kept until the
+// app has opened (src/kernel/kernel.ts), so nothing they did is acted on before a plugin that checks it is
+// listening. So this also holds that the first press on Chat, made before the agent it is for is running, is
+// answered, and that a form sent before the agent that checks its writes has started is still checked.
 import { readFileSync } from "node:fs";
 import { watchErrors } from "../page-errors.mjs";
 
@@ -79,12 +80,51 @@ export default async function ({ check, context, URL, errors }) {
     await tab.waitForFunction(() => window.__host.traces.some((e) => e.name === "plugin:ready" && /^assistant\b/.test(e.plugin ?? "")), null, { timeout: 8000 }).catch(() => {});
     const after = await ready();
     check(
-      "the first press on Chat, made before the agent has started, is answered once it has: the message waits in the agent's inbox",
+      "the first press on Chat, made before the agent has started, is answered once it has",
       listed && !atPress.includes("assistant") && answered && after.includes("assistant"),
       `agent listed ${listed}, ready at the press: ${atPress.join() || "none"}, answered ${answered}, ready after: ${after.join() || "none"}`,
     );
     check("the agent loop two agents run is asked for once, not once each", loops === 1, `${loops} requests for /std/agents/runner.js`);
   } finally {
     await own.close();
+  }
+
+  // ---- What the person does waits for the app to have opened ----
+  // The security demo's agent is asked before a book that holds a long run of digits is saved, and blocks when it
+  // can't answer. Drawn early, the form can be sent before that agent is listening: the write must wait for it,
+  // not go through unchecked. Here the agent starts late and has no model that answers, so the write is refused.
+  const guarded = await context.browser().newContext({ serviceWorkers: "block" });
+  try {
+    await guarded.route(`${URL}std/agents/runner.js`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `await new Promise((r) => setTimeout(r, ${LATE}));\n${await response.text()}` });
+    });
+    const silent = `export const manifest = { id: "fake-model", name: "Scripted model", permissions: ["provide:llm"] };
+export default (ctx) => {
+  ctx.on("llm:providers", (value) => ({ providers: [...value.providers, { id: "fake-model", name: "Scripted model", ready: true }] }));
+  ctx.on("llm:complete", (request) => (request.provider === "fake-model" ? { text: "I have nothing to say.", stop: "end", usage: { input: 1, output: 1 } } : undefined));
+};`;
+    await guarded.route(`${URL}std/llm/anthropic.js`, (route) => route.fulfill({ contentType: "text/javascript", body: silent }));
+    const tab = await guarded.newPage();
+    watchErrors(tab, errors, "agent-first-view");
+    const form = '[data-key="library:books"] ui-form';
+    const ready = () => tab.evaluate(() => window.__host.traces.some((e) => e.name === "plugin:ready" && /^security\b/.test(e.plugin ?? "")));
+    await tab.goto(`${URL}demos/security/app.html`);
+    await tab.waitForSelector(`${form} input[name="title"]`, { timeout: 10000 });
+    await tab.fill(`${form} input[name="title"]`, "Sent early");
+    await tab.fill(`${form} input[name="author"]`, "4111 1111 1111 1111");
+    await tab.click(`${form} button[type="submit"]`);
+    const sentBefore = !(await ready());
+    const said = () => tab.evaluate((sel) => (document.querySelector(sel)?.shadowRoot?.textContent ?? "") + (document.querySelector(sel)?.textContent ?? ""), form);
+    await tab.waitForFunction((sel) => /Security/.test((document.querySelector(sel)?.shadowRoot?.textContent ?? "") + (document.querySelector(sel)?.textContent ?? "")), form, { timeout: 30000 }).catch(() => {});
+    const refused = /Security[^.]*/.exec(await said())?.[0] ?? "";
+    const saved = await tab.waitForSelector('[data-key="library:books"] ui-table >> text=Sent early', { timeout: 1500 }).then(() => true, () => false);
+    check(
+      "a form sent before the agent that checks its writes has started waits for that agent: the write is checked, not let through",
+      sentBefore && !!refused && !saved,
+      `sent before the agent was ready: ${sentBefore}, the form said: ${String(refused).replace(/\s+/g, " ").slice(0, 160) || "nothing"}, saved: ${saved}`,
+    );
+  } finally {
+    await guarded.close();
   }
 }

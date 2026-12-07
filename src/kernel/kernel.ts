@@ -481,6 +481,10 @@ hosts.onSpawnerChange = (host) => {
 hosts.onMessage = async (host, message) => {
   switch (message.t) {
     case "event":
+      // What the person does waits until their app has opened and its plugins have started up. Its views are drawn
+      // as each plugin starts (apps.ts), so they can press before the last has: a plugin or agent that checks what
+      // the others do (a listener to data:beforeWrite, say) must be listening before anything they did is acted on.
+      await opening.get(host.tab);
       if (message.owner === "review") return reviews.event(message.action, message.trace);
       if (message.owner === "secrets") return secrets.event(message.action, message.value);
       if (message.owner === "plugins") return void plugins.event(message.action, message.value, message.trace);
@@ -502,11 +506,14 @@ hosts.onMessage = async (host, message) => {
     case "unbind":
       return records.unbind(host, message.id);
     case "record":
+      // As for an event: a form's write waits for the app's last plugin, which may be the one that checks it.
+      await opening.get(host.tab);
       return records.fromView(host, message.id, message.owner, message.collection, message.recordId, message.fields, message.trace);
     case "open": {
       // The tab's first screen waits for this, so router:changed knows the app and its plugins.
       let opened!: () => void;
-      opening.set(host.tab, new Promise<void>((resolve) => (opened = resolve)));
+      const mine = new Promise<void>((resolve) => (opened = resolve));
+      opening.set(host.tab, mine);
       // The screen the tab opens at comes with the app, so a plugin that asks router.current() as it starts is told
       // that screen, not the app's front one. (It used to be known only from `url`, after the app had opened: a plugin
       // that started in between read "/", and could miss router:changed by listening a moment too late.)
@@ -535,8 +542,12 @@ hosts.onMessage = async (host, message) => {
         // Its tab-scoped plugins may have started before the app said what it links: tell them it has.
         return pluginSwitches.opened(host.tab);
       } finally {
-        opened();
-        opening.delete(host.tab);
+        // Once the plugins have finished starting up too: a worker says it is ready before its plugin's own first
+        // line runs, and what the person did meanwhile (below) must find a plugin that checks it already listening.
+        void remote.setUp().then(() => {
+          opened();
+          if (opening.get(host.tab) === mine) opening.delete(host.tab);
+        });
       }
     }
     case "url":

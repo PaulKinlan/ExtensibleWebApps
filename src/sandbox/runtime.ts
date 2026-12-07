@@ -272,6 +272,8 @@ async function load(source: string) {
     if (!manifest?.id || !Array.isArray(manifest.permissions)) throw new Error("The module has no manifest");
     send({ t: "ready", manifest });
     await module.default(ctx);
+    // Its own start-up is done: whatever it listens to from the start, it is listening to (src/kernel/remote.ts, setUp).
+    send({ t: "started" });
   } catch (error) {
     send({ t: "failed", error: String(error instanceof Error ? error.message : error) });
   } finally {
