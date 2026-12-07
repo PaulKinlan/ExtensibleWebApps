@@ -148,6 +148,8 @@ This is a different promise from a person's own keys, which follow them encrypte
 
 A deployment that reaches vendors through a gateway of its own sets `MODEL_GATEWAYS` (a var on Cloudflare, an environment variable on Node) to JSON such as `{"api.anthropic.com":"https://gateway.example/anthropic"}`: the same path is asked at that address. Anything that isn't JSON of that shape, or isn't `https:`, stops the server from starting.
 
+A model key is the space's own. Keys the *site* holds for its server plugins, whatever they are for, are set with `EWA_SECRET_<NAME>` or `DEPLOYMENT_SECRETS` and limited for each plugin, each space and each account's spaces a day: [Keys the site holds](guide/site-keys.md).
+
 ### What follows a person between devices
 
 Signed out, everything a person adds to an app stays on the device they added it on. Signed in, it follows them: the plugins and agents they added (to one app or to every app), which of them are on, where they moved views, and the model they picked show on every device they sign in on, and a plugin removed on one goes from the others. In Customize the Plugins tab says so, marks what came **From your account**, and has **Sync now**.

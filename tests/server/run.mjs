@@ -34,6 +34,7 @@ import { followChecks } from "./follow.mjs";
 import { fakeModel, spaceModelChecks } from "./space-model.mjs";
 import { roleChecks } from "./roles.mjs";
 import { fakePushService, pushChecks } from "./push.mjs";
+import { fakeApi, siteKeyChecks } from "./site-keys.mjs";
 
 const results = [];
 // Another site to sign in with, which both hosts are configured to use.
@@ -51,6 +52,11 @@ const vendor = await fakeModel();
 
 // A push service, which both hosts may send members' notifications to (PUSH_HOSTS, tests/server/push.mjs).
 const pushService = await fakePushService();
+
+// An API a server plugin reaches with a key the site holds, and the day's limits on it (tests/server/site-keys.mjs).
+const siteApi = await fakeApi();
+// The Node host reads them from its environment, as a deployment would set them; wrangler dev is given them as vars.
+Object.assign(process.env, siteApi.vars);
 
 /** A free port on this machine. */
 const freePort = () =>
@@ -96,7 +102,7 @@ const hosts = {
     async start() {
       cpSync("tests/fixtures/server-app", "dist/server-app", { recursive: true });
       const port = await freePort();
-      const dev = spawn("npx", ["wrangler", "dev", "--port", String(port), "--ip", "127.0.0.1", "--persist-to", spaces, ...Object.entries({ ...fake.env, EMAIL_FROM: FROM, ALLOW_PRIVATE_HOSTS: "127.0.0.1", DNS_RESOLVER: dns.url, MODEL_GATEWAYS: JSON.stringify(vendor.gateways), PUSH_HOSTS: pushService.origin }).flatMap(([k, v]) => ["--var", `${k}:${v}`]), "--show-interactive-dev-session=false"], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, CI: "1" } });
+      const dev = spawn("npx", ["wrangler", "dev", "--port", String(port), "--ip", "127.0.0.1", "--persist-to", spaces, ...Object.entries({ ...fake.env, EMAIL_FROM: FROM, ALLOW_PRIVATE_HOSTS: "127.0.0.1", DNS_RESOLVER: dns.url, MODEL_GATEWAYS: JSON.stringify(vendor.gateways), PUSH_HOSTS: pushService.origin, ...siteApi.vars }).flatMap(([k, v]) => ["--var", `${k}:${v}`]), "--show-interactive-dev-session=false"], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, CI: "1" } });
       let log = "";
       await new Promise((ready, fail) => {
         const timer = setTimeout(() => fail(new Error(`wrangler dev didn't start: ${log.slice(-500)}`)), 60_000);
@@ -1208,6 +1214,14 @@ async function suite(name, make) {
 
     // Notifications with every tab closed: Web Push from the space's server, the same on both hosts.
     await pushChecks(server.url, check, owner, () => person(server.url), { device, client }, pushService);
+
+    // The keys the site holds for server plugins: a day's limit for each space and each account's spaces, the same on both hosts.
+    await siteKeyChecks(server.url, check, () => person(server.url), device, siteApi, async () => {
+      await server.stop();
+      server = await host.start();
+      owner.base = stranger.base = server.url;
+      return server.url;
+    });
 
     // The same cases on both hosts. (On Cloudflare in production, the Worker's own egress refuses them too.)
     await networkGuardChecks(server.url, check, name);

@@ -106,6 +106,8 @@ if (parentPort && workerData) {
     origin,
     allowPrivate,
     deploymentSecrets: deploymentSecret,
+    // serve.ts counts each use for the space and its owner, with the accounts (src/server/auth/secret-use.ts).
+    deploymentSecretUse: async () => (await askServer<{ refused?: string }>("secret-use", {})).refused,
     fetch: makeGuardedFetch(allowPrivate ?? []),
     folder: nodeFiles(join(dir, "files")),
     // Each of the space's plugins in a process of its own, from the runtime built beside this file.

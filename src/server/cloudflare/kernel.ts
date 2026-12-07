@@ -23,6 +23,7 @@ import type { RouteRequest, RouteResponse } from "../routes.ts";
 import { exportSpace, importSpace, type SpaceCopy } from "../space-copy.ts";
 import { answerFor, signed } from "../signed.ts";
 import { roleOf, type Role } from "../auth/roles.ts";
+import { NOT_COUNTED } from "../auth/secret-use.ts";
 
 type Send = (text: string) => void | Promise<void>;
 type Kept<T> = T & { dup?: () => T };
@@ -44,6 +45,8 @@ export interface SpaceHost extends IsolateHost {
   changed(door: string): Promise<void>;
   /** Deployment-managed secrets from the supervisor's environment, bound to their allowed hosts. */
   deploymentSecrets(name: string): Promise<{ value: string; hosts: string[]; dailyCap?: number } | undefined> | { value: string; hosts: string[]; dailyCap?: number } | undefined;
+  /** Counts one request with such a key for the space and its owner (src/server/auth/secret-use.ts): the words to refuse it with, or nothing. */
+  deploymentSecretUse(): Promise<string | undefined>;
 }
 
 const SECRET_NAME = /^[a-z][a-z0-9-]{0,40}$/;
@@ -150,9 +153,12 @@ export class SpaceKernel extends DurableObject {
       let accept!: (port: MessagePort) => void;
       // Kept for as long as the kernel runs, not just this call.
       const host = given && ((given as Kept<SpaceHost>).dup?.() ?? given);
+      const vars = (this as unknown as { env?: Record<string, unknown> }).env ?? {};
       setEnv({
         kind: "server",
         origin,
+        // What the deployment lets through of its own network (ALLOW_PRIVATE_HOSTS), as on Node: every request still goes out through the Worker's guard.
+        allowPrivate: String(vars.ALLOW_PRIVATE_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
         folder: durableFiles(this.ctx.storage.sql as unknown as Sql),
         connect: (a) => void (accept = a),
         serve: (answer) => void (answerRoute = answer),
@@ -166,6 +172,8 @@ export class SpaceKernel extends DurableObject {
           }
           return deploymentSecretFromEnv(((this as unknown as { env?: Record<string, unknown> }).env ?? {}), name);
         },
+        // A request the accounts couldn't count isn't sent: the limits must hold when something is wrong, too.
+        ...(host && { deploymentSecretUse: () => host.deploymentSecretUse().catch(() => NOT_COUNTED) }),
         ...(host && { wake: (at: number | undefined) => void host.wake(at).catch((error) => console.error("Couldn't set the space's alarm:", error)) }),
         ...(host && {
           isolates: remoteIsolates(host, (name, error) => console.error(`Plugin ${name}:`, error)),

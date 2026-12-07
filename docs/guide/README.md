@@ -28,6 +28,10 @@ How to build apps on this platform, from the first page to sharing data between 
 24. [Games and sound](games-and-audio.md): a game loop whose rules are plugins (systems on `game:update` and `game:rules`, drawn smoothly on a canvas in a worker), clips rendered through effects that are plugins, the `<ui-waveform>` element, and the app maker building on both.
 25. [An app of your own](your-own-app.md): a project that is one app, its files at the top and the platform as a dependency, made with `npm create extensible-app`; served at `/` by `npm run dev`, and deployed at `/` by `npm run deploy`.
 26. [Asking an agent to write a plugin](asking-an-agent.md): the skill that comes with the platform and with every new project, which tells Claude Code how to write a plugin here and check it; installing it anywhere; and the checks that keep it true to the platform.
+27. [Keys the site holds](site-keys.md): keys whoever runs a site gives it for its server plugins, which plugins may use them, and the day's limits for a plugin, a space and an account's spaces.
+28. [Plugin fingerprints](plugin-fingerprints.md): the hash of each offered plugin's files in `/packages/index.json`, checked when a person adds one, and checked once more against the server before a mismatch refuses it.
+29. [Streaming answers](streaming-answers.md): a model's answer a piece at a time with `llm.stream` and `llm:chunk`, a web API's with `net.fetch` and `net:chunk`, and a provider that streams.
+30. [Checking a draft before saving it](checking-a-draft.md): `authoring.check`, and its `replaces` and `note` when a draft's id would take the place of one of the app's own plugins.
 
 Look things up in the [API reference](../api.md), which the kernel prints about itself, so it always matches the code. Every app in [`demos/`](../../demos/) is written to be read; each file starts with a comment saying what it shows.
 

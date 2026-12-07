@@ -28,6 +28,10 @@
   1. [Games and sound](guide/games-and-audio.md)
   1. [An app of your own](guide/your-own-app.md)
   1. [Asking an agent to write a plugin](guide/asking-an-agent.md)
+  1. [Keys the site holds](guide/site-keys.md)
+  1. [Plugin fingerprints](guide/plugin-fingerprints.md)
+  1. [Streaming answers](guide/streaming-answers.md)
+  1. [Checking a draft before saving it](guide/checking-a-draft.md)
 - Reference
   - [API reference](api.md)
   - [Permissions](permissions.md)
