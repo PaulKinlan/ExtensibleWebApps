@@ -23,6 +23,7 @@ echo "$*" >> "$GH_FAKE/calls.log"
 case "$*" in
   *"/pulls?state=open"*) cat "$GH_FAKE/pulls" ;;
   *"keep-prs-current.yml/runs"*) cat "$GH_FAKE/newer" ;;
+  *"/actions/runs?head_sha="*) if [ -s "$GH_FAKE/busy" ]; then echo 1; sed -i 1d "$GH_FAKE/busy"; else echo 0; fi ;;
   *"-X POST"*"/dispatches"*) [ ! -f "$GH_FAKE/refuse-dispatch" ] ;;
   *) : ;;
 esac
@@ -77,7 +78,7 @@ export default async function ({ check }) {
       writeFileSync(join(fake, "newer"), `${newer}\n`);
       writeFileSync(join(fake, "calls.log"), "");
       git(work, "checkout", "-q", "main");
-      const done = spawnSync("bash", [SCRIPT], { cwd: work, env: { ...env, PATH: `${fake}:${process.env.PATH}`, GH_FAKE: fake, REPO: "o/r", GITHUB_RUN_NUMBER: "7", SETTLE: "0" }, encoding: "utf8" });
+      const done = spawnSync("bash", [SCRIPT], { cwd: work, env: { ...env, PATH: `${fake}:${process.env.PATH}`, GH_FAKE: fake, REPO: "o/r", GITHUB_RUN_NUMBER: "7", SETTLE: "0", WAIT_SECONDS: "0" }, encoding: "utf8" });
       const log = readFileSync(join(fake, "calls.log"), "utf8");
       const calls = log.split("\n").filter(Boolean);
       const started = (b) => calls.filter((c) => c.includes("/dispatches") && c.endsWith(`ref=${b}`)).map((c) => /workflows\/([^/]+)\/dispatches/.exec(c)?.[1]);
@@ -127,6 +128,17 @@ export default async function ({ check }) {
     // The same main again (a run started by hand, say): nothing is pushed a second time.
     const again = run(0);
     check("keep-prs-current: run again with nothing new, it pushes nothing", JSON.stringify(heads()) === JSON.stringify(after) && again.status === 0, again.out.slice(-300));
+
+    // A pull request's own runs are still going on the clean branch (asked twice, busy both times, then free).
+    writeFileSync(join(fake, "busy"), "going\ngoing\n");
+    const waited = run(0);
+    const asked = waited.calls.findIndex((c) => c.includes("/actions/runs?head_sha="));
+    const began = waited.calls.findIndex((c) => c.includes("/dispatches"));
+    check(
+      "keep-prs-current: while a pull request's own runs are still going on its head, the bot waits, so it stops none of them; then it starts every check once",
+      waited.status === 0 && waited.calls.filter((c) => c.includes("/actions/runs?head_sha=")).length === 3 && asked < began && waited.started("clean").length === CHECKS.length && all(waited.started("clean")),
+      waited.out.slice(-400),
+    );
 
     // A check it can't start is said, with what to do, and the others are still started.
     writeFileSync(join(fake, "refuse-dispatch"), "");

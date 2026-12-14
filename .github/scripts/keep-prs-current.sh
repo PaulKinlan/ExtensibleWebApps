@@ -5,7 +5,8 @@
 #   - it already has main: nothing to do.
 #   - main merges cleanly: nothing is pushed. The checks a pull request needs (.github/pr-checks.txt) are
 #     started on the branch, where each merges main in on its runner (.github/actions/with-main), so the
-#     pull request's head commit shows results against the newest main.
+#     pull request's head commit shows results against the newest main. If the pull request's own runs are
+#     still going on that commit, it waits for them, so none is stopped and left showing as cancelled.
 #   - the only conflicts are generated files, or the branch carries generated files: settle them (main's
 #     docs/api.md; the registry files leave the repo), push the merge, and start the checks on it.
 #   - anything else conflicts: leave the branch alone and keep one comment on the pull request up to date
@@ -69,6 +70,26 @@ $body" >/dev/null; fi
     done
   }
 
+  # Is a pull request's own run still going on this branch's head? Starting the same check again would stop
+  # it, and the stopped run would stay on the pull request as "cancelled", beside the new one.
+  busy() {
+    local sha going
+    sha=$(git rev-parse "origin/$1")
+    going=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length') || going=0
+    [ "${going:-0}" -gt 0 ]
+  }
+
+  # A branch that merges cleanly: start its checks now, or once the runs already going on it have finished.
+  WAITING="$(mktemp)"
+  start_checks_when_free() {
+    if busy "$branch"; then
+      echo "checks are still running on $branch: its checks against the newest main start when they finish"
+      echo "$pr $branch $(git rev-parse "origin/$branch")" >> "$WAITING"
+    else
+      start_checks
+    fi
+  }
+
   # GitHub won't let this workflow's token push a change to .github/workflows,
   # so a merge that brings one in is left for a person.
   push() {
@@ -110,9 +131,9 @@ $body" >/dev/null; fi
       if [ -n "$tests_with_main" ] && [ -z "$tidied" ]; then
         # Nothing to push: the checks merge main in themselves.
         git reset -q --hard "origin/$branch"
-        echo "main merges cleanly: nothing pushed, checks started against the newest main"
+        echo "main merges cleanly: nothing pushed"
         note "$pr" ""
-        start_checks
+        start_checks_when_free
       else
         push
       fi
@@ -135,6 +156,27 @@ Generated files (\`docs/api.md\`, \`packages/index.*\`, \`packages/catalog.json\
       fi
     fi
     echo "::endgroup::"
+  done
+
+  # The branches whose own runs were still going: look again each minute. A branch that has been pushed to
+  # since needs nothing (that push's runs test it with the newest main), and if main changes again the run
+  # for that change takes over. After WAIT_MINUTES the checks are started whatever is still going.
+  local minutes=0 left pr branch sha
+  while [ -s "$WAITING" ]; do
+    sleep "${WAIT_SECONDS:-60}"
+    minutes=$((minutes + 1))
+    if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
+      newer=$(gh api "repos/$REPO/actions/workflows/keep-prs-current.yml/runs?per_page=30" --jq "[.workflow_runs[] | select(.run_number > $GITHUB_RUN_NUMBER and .status != \"completed\")] | length") || newer=0
+      if [ "${newer:-0}" -gt 0 ]; then echo "::notice::Main has changed again. The run for that change starts the checks that were waiting."; exit 0; fi
+    fi
+    left="$(mktemp)"
+    while read -r pr branch sha; do
+      git fetch -q origin "$branch"
+      if [ "$(git rev-parse "origin/$branch")" != "$sha" ]; then echo "$branch has been pushed to since: its own runs test it"; continue; fi
+      if [ "$minutes" -lt "${WAIT_MINUTES:-30}" ] && busy "$branch"; then echo "$pr $branch $sha" >> "$left"; continue; fi
+      start_checks
+    done < "$WAITING"
+    mv "$left" "$WAITING"
   done
 }
 
