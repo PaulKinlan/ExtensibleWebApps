@@ -39,7 +39,12 @@ export const manifest = {
 };
 
 /** What the app maker's tools are called, in words for the steps list. */
-const STEPS = { maker_list: "Looked at your apps", maker_read: "Read a file", maker_save: "Saved files", maker_check: "Checked the app", maker_history: "Looked at a file's history", bus_ask: "Asked you something" };
+const STEPS = { maker_list: "Looked at your apps", maker_read: "Read a file", maker_save: "Saved files", maker_check: "Checked the app", maker_history: "Looked at a file's history", maker_nothing: "Found nothing to save", bus_ask: "Asked you something" };
+/** Why a run stopped short, when the app maker left no words of its own. */
+const STOPPED = {
+  steps: "It ran out of steps before it finished. Try asking for something smaller, or ask it to carry on.",
+  budget: "It has reached its limit for now, so it stopped. Try again in a while.",
+};
 
 export default function (ctx) {
   const views = ctx.ui.views("your-apps.html");
@@ -54,6 +59,8 @@ export default function (ctx) {
   let request = "";
   let steps = [];
   let answer = null;
+  /** Whether anything of the person's apps changed since they last asked. */
+  let changed = false;
   let target = "";
   /** The models to pick from: [{ id, name, picked }]. */
   let models = [];
@@ -132,13 +139,17 @@ export default function (ctx) {
     target = app ?? "";
     steps = [];
     answer = null;
+    changed = false;
     working = true;
     draw();
     try {
       const said = target ? `Change my app "${target}" (/apps/${target}/): ${message}` : `Make me an app: ${message}`;
       const reply = await ctx.call("bus", "send", "app-maker", { text: said }, { reply: true });
       const stopped = reply.stopReason !== "completed";
-      answer = { text: reply.text || (stopped ? `It stopped (${reply.stopReason}).` : "Done."), tone: stopped ? "warn" : "ok" };
+      // What it says is what is true: never "Done." with nothing saved, and a run that stopped short says so in words.
+      let words = reply.text || (stopped ? STOPPED[reply.stopReason] || "It stopped before it finished. Try asking again." : changed ? "Done." : "Nothing was saved or changed.");
+      if (stopped && !changed && reply.stopReason !== "unfinished") words += " Nothing was saved.";
+      answer = { text: words, tone: stopped ? "warn" : "ok" };
     } catch (error) {
       answer = { text: error instanceof Error ? error.message : String(error), tone: "danger" };
     }
@@ -163,6 +174,7 @@ export default function (ctx) {
   });
   // A save shows at once: the list, the file versions, and the preview opened again.
   ctx.on("maker:changed", async ({ app }) => {
+    changed = true;
     if (!picked || app === picked || !apps.some((a) => a.name === app)) picked = app;
     await load();
     reload();

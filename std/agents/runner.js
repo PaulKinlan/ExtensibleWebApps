@@ -14,6 +14,15 @@
 // limit. Runs go one at a time, in the order they woke the agent. A
 // message that wants a reply gets what the model said last.
 //
+// Stopping isn't the same as finishing. An answer the model's own length
+// limit cut off is no answer: the model is told, and tries again in smaller
+// steps. And before a run ends as completed, the app is asked whether the
+// work is done (agents.finishing, the agent:beforeDone hook): a listener
+// that knows it isn't, such as the maker when no app was saved, sends the
+// agent back with what is missing. Both happen a fixed number of times,
+// inside the run's steps and tokens; after that the run ends as `length`
+// or `unfinished`, with words for the person about what to try.
+//
 // A check (`- check: <hook>`) is different: something is waiting to happen
 // until the agent answers, so it runs at once, beside any other run. The
 // model gets two more tools, allow and block, and the run ends when it calls
@@ -31,6 +40,10 @@ const ECHO_MS = 60_000;
 const QUEUE = 20;
 /** The most of a tool's answer the model sees. */
 const ANSWER = 20_000;
+/** How often a run goes on after an answer that was cut off. */
+const CUT = 2;
+const CUT_OFF = "Your last answer was cut off before it finished, because it was too long, so none of it was used. Go on from where you were, in smaller steps: make one tool call at a time, and if a call has to carry a lot (several files, say), split it into a few smaller calls.";
+const CUT_OFF_FOR_GOOD = "The model's answer was cut off before it finished, more than once, so the work wasn't done. Try asking for less at a time, or pick a different model.";
 /** The tools a check adds: the agent's answer. */
 const VERDICTS = [
   { name: "allow", description: "Let it happen. Call this once you have checked it and found nothing wrong.", parameters: { type: "object", properties: {} } },
@@ -103,6 +116,7 @@ export default async function (ctx) {
     let text = "";
     let stopReason = "completed";
     let steps = 0;
+    let cut = 0;
     try {
       for (;;) {
         if (steps++ >= AGENT.limits.steps) {
@@ -114,9 +128,32 @@ export default async function (ctx) {
           stopReason = answer.reason;
           break;
         }
-        messages.push(answer.message);
         text = answer.text ?? "";
-        if (!answer.toolCalls?.length) break;
+        if (!answer.toolCalls?.length) {
+          // Cut off by the model's length limit: what it was writing (a tool call, often) is lost, so this is no answer.
+          if (answer.stop === "length") {
+            if (cut++ < CUT) {
+              messages.push({ role: "user", content: CUT_OFF });
+              continue;
+            }
+            stopReason = "length";
+            text = CUT_OFF_FOR_GOOD;
+            break;
+          }
+          if (checking) break;
+          // The model says it is done; whoever knows the work says whether it is.
+          const may = await ctx.call("agents", "finishing", runId);
+          if (may.ok) break;
+          if (may.last) {
+            stopReason = "unfinished";
+            text = may.reason;
+            break;
+          }
+          if (text) messages.push(answer.message);
+          messages.push({ role: "user", content: `You can't finish yet. ${may.reason}` });
+          continue;
+        }
+        messages.push(answer.message);
         for (const call of answer.toolCalls) {
           // The answer ends a check: no tool the model asked for after it runs.
           if (checking && (call.name === "allow" || call.name === "block")) {

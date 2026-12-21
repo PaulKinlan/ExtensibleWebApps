@@ -33,6 +33,16 @@
 //              app is open (the preview on /new/ reloads it), what went
 //              wrong as it ran: plugins that didn't start, errors, refused
 //              permissions. The app maker reads these and fixes the files.
+//   finishing  an agent that may make apps (apps:make) can't end a run
+//              as done with nothing to show for it. Before its run ends
+//              (the agents module's agent:beforeDone), what is true is
+//              checked, not what the model says: that a save was accepted
+//              in this run, and that each app it saved has its app.html
+//              and every plugin the page lists. If not, the agent is sent
+//              back with what is missing; after the last time the person
+//              is told, in plain words, what happened and what to try. A
+//              run that was asked for nothing to make says so (nothing),
+//              and one whose review the person declined may end.
 //
 // What a made app runs is only its own files and the standard plugins it
 // links. The model that wrote it isn't one of them, so it keeps working with
@@ -575,7 +585,50 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
     return done;
   }
 
-  return {
+  /** What an agent that may make apps has done in the run it is in: the apps it changed, the last refusal, and whether it may end with nothing saved. */
+  type Turn = { apps: Set<string>; other: boolean; refused: string; free: boolean };
+  const turns = new Map<string, Turn>();
+  const makes = (agent: string) => !!remote.installed.get(agent)?.manifest.permissions?.includes("apps:make");
+  root.on("agent:wake", ({ agent }: { agent: string }) => void (makes(agent) && turns.set(agent, { apps: new Set(), other: false, refused: "", free: false })));
+  root.on("agent:done", ({ agent }: { agent: string }) => void turns.delete(agent));
+  /** Notes what a change the agent asked for came to. */
+  const noted = (turn: Turn, method: string, app: unknown, out: unknown) => {
+    const result = (out ?? {}) as { ok?: boolean; error?: string; problems?: Problem[] };
+    if (result.ok === false) {
+      // The rule it broke, when there is one, says more than "fix these first".
+      turn.refused = result.problems?.length ? result.problems.slice(0, 2).map((p) => `${p.file}: ${p.message}`).join("; ") : String(result.error ?? "it was refused");
+      // The person said no, or wasn't there to say yes: that is theirs to decide, and the agent may stop.
+      if (/declined the change|Nobody answered the review/.test(turn.refused)) turn.free = true;
+    } else if (["save", "restore", "accept", "copyIn"].includes(method) && typeof app === "string") turn.apps.add(app);
+    // A removal, or a share: a change the person saw and accepted, with no app to look over.
+    else turn.other = true;
+  };
+  const TRY = "Try asking again, ask for something smaller, or pick a different model.";
+  /** What an app that was saved still lacks: its page, or a plugin the page lists. */
+  const missing = async (name: string) => {
+    const files = await filesOf(name);
+    const html = files.get("app.html");
+    if (html === undefined) return ["app.html"];
+    return pageParts(html).plugins.map((l: { href: string }) => l.href).filter((href: string) => FILE_NAME.test(href) && !files.has(href));
+  };
+  root.on("agent:beforeDone", async ({ agent, last }: { agent: string; last: boolean }) => {
+    const turn = turns.get(agent);
+    if (!turn || turn.free) return undefined;
+    for (const app of turn.apps) {
+      const lacks = await missing(app);
+      if (!lacks.length) continue;
+      if (last) return { block: `${app} was saved, but not all of it: ${lacks.join(", ")} ${lacks.length === 1 ? "is" : "are"} missing, so part of it won't show. What was saved is kept, in Your apps. Ask the app maker to finish ${app}, or go back to an earlier version there.` };
+      return { block: `${app} isn't whole: its page needs ${lacks.join(", ")}, which ${lacks.length === 1 ? "isn't" : "aren't"} saved. Save ${lacks.length === 1 ? "it" : "them"} with maker_save, or save an app.html that doesn't list ${lacks.length === 1 ? "it" : "them"}.` };
+    }
+    if (turn.apps.size || turn.other) return undefined;
+    if (last) return { block: turn.refused ? `No app was saved. The app maker's last try was turned down (${turn.refused.replace(/[.\s]+$/, "")}). Nothing of yours was changed. ${TRY}` : `No app was saved: the model stopped before it saved anything. Nothing of yours was changed. ${TRY}` };
+    return {
+      block: `Nothing was saved in this turn${turn.refused ? ` (the last save was refused: ${turn.refused})` : ""}. If the person asked for an app to be made or changed, save it now with maker_save; if it is large, save app.html and one plugin first, then the rest in a second save. If they asked for nothing to be made or changed, or it can't be made, call maker_nothing with why, then answer them.`,
+    };
+  });
+  kernel.cleanup(() => turns.clear());
+
+  const provider: ServiceProvider = {
     description: "Apps a person makes in the browser, kept on their device and served at /apps/<name>/: their files, saved after a review, each file's earlier versions, and checks of an app as written and as it runs.",
     // What each method takes and gives is in module.json beside this file: a list of tools reads it there, without starting this code (std/tools/described.ts).
     methods: described.maker,
@@ -583,6 +636,11 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
     call: async (instance, method, args, dispatch) => {
       loadChecks().catch(() => {});
       loadAgentReader().catch(() => {});
+      if (method === "nothing") {
+        const turn = turns.get(base(instance));
+        if (turn) turn.free = true;
+        return { ok: true };
+      }
       if (method === "list") {
         const out = [];
         for (const name of await store.readJson<string[]>(INDEX, [])) {
@@ -661,6 +719,21 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
       throw new Error(`maker.${method} is not a method`);
     },
   };
+  // What an agent's changes came to is noted for its run, whichever method made them.
+  const { call } = provider;
+  provider.call = async (instance, method, args, dispatch) => {
+    const turn = turns.get(base(instance));
+    if (!turn || provider.capability(method, args) !== "apps:make") return call(instance, method, args, dispatch);
+    try {
+      const out = await call(instance, method, args, dispatch);
+      noted(turn, method, args[0], out);
+      return out;
+    } catch (error) {
+      noted(turn, method, args[0], { ok: false, error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
+  };
+  return provider;
 
 };
 
