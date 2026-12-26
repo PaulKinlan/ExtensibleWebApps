@@ -75,6 +75,15 @@ Two things are different from Node:
 - **Messages cross by RPC.** Each client is a call to `join` with a function that sends to its socket, then `deliver` for each message and `leave` at the end. Inside the kernel, each client is still a `MessagePort`, as a tab is.
 - **Timers wait while the kernel loads.** Cloudflare runs a module's top level outside any request, where timers aren't allowed, so the timers the kernel sets while loading (the trace's batches, say) start once it has loaded.
 
+### The site's Fabric address
+
+`/_fabric` speaks the [Fabric protocol](https://fabric.stevekrouse.com/protocol) by Steve Krouse. Without an account, anyone can read the source the site runs, copy it, send a change or ask a question. Nothing sent there runs, and it can't reach a space or an account: a change is checked against the source, kept in a Durable Object of its own, `Fabric`, and stays unlisted until the site's owner publishes it. [`fabric.ts`](../src/server/cloudflare/fabric.ts) is the protocol, and [`fabric-site.ts`](../src/server/cloudflare/fabric-site.ts) is what this site says in it. The build writes the source to `dist/_fabric-source/` ([`scripts/fabric-build.mjs`](../scripts/fabric-build.mjs)). Only this site's Worker has the address: Node and one app's Worker (`npm run deploy:app`) don't.
+
+- **To read and answer what arrives,** set a secret of at least 20 characters with `npx wrangler secret put FABRIC_OWNER_TOKEN`, open `/_fabric/admin`, and sign in with any user name and that secret as the password. Without the secret, that page is a 404.
+- **To be mailed when something arrives,** set `FABRIC_NOTIFY_TO` to your address in the dashboard.
+
+### Running it here
+
 `npx wrangler dev` runs all of this on this machine, with no account. [`tests/server/run.mjs`](../tests/server/run.mjs) runs the same checks against Node and against `wrangler dev`. The Durable Object's files seam also passes the seams' conformance checks, on Node's SQLite.
 
 ## Sign-in and spaces
