@@ -3,6 +3,7 @@
     "agents"
   ],
   "hooks": [
+    "agent:beforeDone",
     "agent:beforeTool",
     "agent:budget",
     "agent:done",
