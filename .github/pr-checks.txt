@@ -1,0 +1,19 @@
+# The checks a pull request needs: the workflows that run on `pull_request`, one file name to a line.
+#
+# This is the one list. The keep-prs-current bot reads it to start every check on a pull request when main
+# has moved on (.github/scripts/keep-prs-current.sh), and tests/checks/pr-checks.mjs fails when a workflow
+# runs on pull requests and isn't here, or is here and can't be started by the bot. So a new check can't be
+# left out of what a pull request is tested with: add its file name here, give it `workflow_dispatch`, and
+# put `- uses: ./.github/actions/with-main` after each checkout of the branch.
+platform-checks.yml
+server-checks.yml
+project-checks.yml
+size-report.yml
+regenerate-reference.yml
+
+# A line that starts with "!" is a workflow that runs on some pull requests and is left out on purpose,
+# with the reason beside it. The bot doesn't start these.
+#
+# repeat-checks.yml runs the browser checks five times over, and only on a pull request that changes the
+# repeat workflow itself or the page-error watcher; it says nothing new when main moves on.
+!repeat-checks.yml
