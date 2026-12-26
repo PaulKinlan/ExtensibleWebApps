@@ -175,6 +175,8 @@ const titleOf = (note: string) => visibleText((note.trim().split(/\r?\n/)[0] ?? 
 // ---- Answers ----
 
 const PUBLIC = { "access-control-allow-origin": "*" };
+/** For `/_fabric` itself: it links to itself, for a tool that was given it instead of a page. */
+const FOUND = { ...PUBLIC, link: FABRIC_LINK };
 /** For an address only its holder should have. */
 const UNLISTED = { ...PUBLIC, "x-robots-tag": "noindex, nofollow" };
 
@@ -887,7 +889,7 @@ function helpPage(site: FabricSite, help: string): Response {
     /(GET |Protocol: )(https?:[^\s&]+)/g,
     '$1<a href="$2">$2</a>',
   );
-  return htmlPage(`Change ${site.name} with Fabric`, `<pre class="help">${body}</pre>`, PUBLIC);
+  return htmlPage(`Change ${site.name} with Fabric`, `<pre class="help">${body}</pre>`, FOUND);
 }
 
 /** The methods a Fabric path answers, besides HEAD and OPTIONS; empty when there is no such path. */
@@ -944,7 +946,7 @@ async function route(req: Request, site: FabricSite, host: FabricHost): Promise<
   const help = helpText(site, url.origin, version);
   const accept = req.headers.get("accept") ?? "";
   if (!accept.includes("application/json")) {
-    return accept.includes("text/html") ? helpPage(site, help) : text(help);
+    return accept.includes("text/html") ? helpPage(site, help) : text(help, 200, FOUND);
   }
   return json({
     app: `${url.origin}/`,
@@ -956,7 +958,7 @@ async function route(req: Request, site: FabricSite, host: FabricHost): Promise<
     inbox: `${BASE}/inbox`,
     fork: `${BASE}/fork`,
     help,
-  });
+  }, 200, FOUND);
 }
 
 /** Answers a request whose path isFabricPath() accepts. */

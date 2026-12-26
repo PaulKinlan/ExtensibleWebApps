@@ -100,6 +100,10 @@ test("only /_fabric paths are Fabric's", () => {
 
 test("describes itself as text and as JSON", async () => {
   const { call } = setup();
+  for (const accept of ["*/*", "text/html", "application/json"]) {
+    const res = await call("", { headers: { accept } });
+    assert.equal(res.headers.get("link"), '</_fabric>; rel="fabric"');
+  }
   assert.match(await (await call("")).text(), /^Protocol: https:\/\/fabric\.stevekrouse\.com\/protocol$/m);
   const page = await (await call("", { headers: { accept: "text/html" } })).text();
   assert.ok(page.includes('<a href="https://fabric.stevekrouse.com/protocol">'));
