@@ -79,7 +79,7 @@ Two things are different from Node:
 
 `/_fabric` speaks the [Fabric protocol](https://fabric.stevekrouse.com/protocol) by Steve Krouse. Without an account, anyone can read the source the site runs, copy it, send a change or ask a question. Nothing sent there runs, and it can't reach a space or an account: a change is checked against the source, kept in a Durable Object of its own, `Fabric`, and stays unlisted until the site's owner publishes it. [`fabric.ts`](../src/server/cloudflare/fabric.ts) is the protocol, and [`fabric-site.ts`](../src/server/cloudflare/fabric-site.ts) is what this site says in it. The build writes the source to `dist/_fabric-source/` ([`scripts/fabric-build.mjs`](../scripts/fabric-build.mjs)). Only this site's Worker has the address: Node and one app's Worker (`npm run deploy:app`) don't.
 
-- **To read and answer what arrives,** set a secret of at least 20 characters with `npx wrangler secret put FABRIC_OWNER_TOKEN`, open `/_fabric/admin`, and sign in with any user name and that secret as the password. Without the secret, that page is a 404.
+- **To read and answer what arrives,** the owner opens `/_fabric/admin`, and the owner's agents use the MCP tools at `/_fabric/admin/mcp`. Cloudflare Access signs both in: add a self-hosted application for the hostname with the path `_fabric/admin`, then set the secrets `ACCESS_TEAM_DOMAIN` (such as `example.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag). Without them, both addresses are a 404.
 - **To be mailed when something arrives,** set `FABRIC_NOTIFY_TO` to your address in the dashboard.
 
 ### Running it here
