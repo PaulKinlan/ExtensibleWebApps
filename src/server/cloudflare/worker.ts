@@ -45,8 +45,11 @@ import { gatewaysFrom, modelRoute } from "../space-model.ts";
 import { feedReader } from "../feed-reader.ts";
 import { isOwnNetwork, leadsInside } from "./network-guard.ts";
 import { resolverFrom } from "./names.ts";
+import { fabric, type Fabric } from "./fabric-site.ts";
 // Server plugins' way out to the network: an entrypoint of this Worker, so it is exported here.
 export { NetworkGuard } from "./network-guard.ts";
+// The site's Fabric address keeps what people send it in a Durable Object, exported here for the same reason.
+export { Fabric } from "./fabric-site.ts";
 
 /** A new kernel build gets a new isolate; spaces on the old one move over as they restart. */
 const KERNEL_VERSION = kernelSource.version;
@@ -56,6 +59,10 @@ interface Env {
   SPACE: DurableObjectNamespace<Space>;
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   LOADER: WorkerLoader;
+  /** What people sent the site's Fabric address, and what its owner reads it with (fabric-site.ts). */
+  FABRIC?: DurableObjectNamespace<Fabric>;
+  FABRIC_OWNER_TOKEN?: string;
+  FABRIC_NOTIFY_TO?: string;
   /** Cloudflare Email Service (the send_email binding), and the address mail comes from: both, or mail stays in the outbox. */
   EMAIL?: { send(message: { to: string[]; from: string; subject: string; text: string; html?: string }): Promise<{ messageId: string }> };
   EMAIL_FROM?: string;
@@ -592,6 +599,9 @@ async function publicRoute(request: Request, env: Env, at: { space: string; path
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // The site's Fabric address has nothing to do with spaces, accounts or files (fabric-site.ts).
+    const about = fabric(request, env);
+    if (about) return about;
     // The front door (src/server/front-door.ts) decides; this only reaches the Durable Objects and the assets.
     // The accounts are reached only when the door asks: a request it settles alone (a bad space name) needs none.
     const accounts = () => env.ACCOUNTS.getByName("accounts");

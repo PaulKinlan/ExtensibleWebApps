@@ -12,7 +12,8 @@
 // Each space is a Durable Object, `Space`, which loads the space's kernel as a
 // Dynamic Worker (the LOADER binding) and runs it as a facet, with its own
 // SQLite database for the space's folder. Accounts and sign-in (/auth/) live
-// in one more Durable Object, `Accounts`, with its own database.
+// in one more Durable Object, `Accounts`, with its own database, and what people
+// send the site's Fabric address in another, `Fabric`.
 //
 // Deploys come from Cloudflare's Git integration (Workers Builds): build
 // command `npm run build` (which builds the space kernel too), deploy command
@@ -25,6 +26,11 @@
   "name": "extensible-web-apps",
   "main": "src/server/cloudflare/worker.ts",
   "compatibility_date": "2026-11-01",
+  // Opening an address with no file in a browser asks the Worker, as any other request for it does. Without
+  // this, Cloudflare answers with 404.html by itself, and /_fabric is a page the Worker answers. An address the
+  // Worker has nothing for still gets 404.html, from ASSETS. (Not `run_worker_first`: a list there takes every
+  // address it doesn't name away from the Worker, /auth/ and /s/ among them.)
+  "compatibility_flags": ["assets_navigation_has_no_effect"],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -33,12 +39,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "SPACE", "class_name": "Space" },
-      { "name": "ACCOUNTS", "class_name": "Accounts" }
+      { "name": "ACCOUNTS", "class_name": "Accounts" },
+      { "name": "FABRIC", "class_name": "Fabric" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Space"] },
-    { "tag": "v2", "new_sqlite_classes": ["Accounts"] }
+    { "tag": "v2", "new_sqlite_classes": ["Accounts"] },
+    { "tag": "v3", "new_sqlite_classes": ["Fabric"] }
   ],
   "worker_loaders": [{ "binding": "LOADER" }],
   // Cloudflare Email Service, for mail server plugins send to a space's members (std/email/module.ts).
@@ -74,7 +82,8 @@
     "durable_objects": {
       "bindings": [
         { "name": "SPACE", "class_name": "Space" },
-        { "name": "ACCOUNTS", "class_name": "Accounts" }
+        { "name": "ACCOUNTS", "class_name": "Accounts" },
+        { "name": "FABRIC", "class_name": "Fabric" }
       ]
     },
     "worker_loaders": [{ "binding": "LOADER" }],
