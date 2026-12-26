@@ -61,7 +61,9 @@ interface Env {
   LOADER: WorkerLoader;
   /** What people sent the site's Fabric address, and what its owner reads it with (fabric-site.ts). */
   FABRIC?: DurableObjectNamespace<Fabric>;
-  FABRIC_OWNER_TOKEN?: string;
+  /** Secrets: the Cloudflare Access application on /_fabric/admin, which does not exist without them. */
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
   FABRIC_NOTIFY_TO?: string;
   /** Cloudflare Email Service (the send_email binding), and the address mail comes from: both, or mail stays in the outbox. */
   EMAIL?: { send(message: { to: string[]; from: string; subject: string; text: string; html?: string }): Promise<{ messageId: string }> };
