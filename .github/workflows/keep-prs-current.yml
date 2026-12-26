@@ -26,9 +26,13 @@ permissions:
   contents: write
   pull-requests: write
 
+# One run at a time, and none is cancelled: merges that land close together each wait in line (`queue: max`;
+# without it a waiting run is cancelled when a newer one arrives). Every run reads main and the open pull
+# requests afresh, so a later run finds the branches already current and ends quickly.
 concurrency:
   group: keep-prs-current
-  cancel-in-progress: true
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   update:
