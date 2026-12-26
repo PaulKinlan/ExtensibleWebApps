@@ -141,6 +141,28 @@ export class RemotePlugins {
   readonly expected = new Map<string, number>();
   readonly live = new Map<string, Remote>();
   private waiting = new Map<string, Waiter[]>();
+  /**
+   * Instances whose workers are running but whose own start-up (their default function) hasn't returned: one that
+   * listens to what others do may not be listening yet. `ready` comes before a plugin's first line of its own runs.
+   */
+  readonly setting = new Set<string>();
+  private afterSetUp: (() => void)[] = [];
+  /** An instance's start-up is over: it returned, failed or stopped. */
+  began(instance: string): void {
+    if (this.setting.delete(instance) && !this.setting.size) for (const done of this.afterSetUp.splice(0)) done();
+  }
+  /** Settles once every running plugin has finished starting up, or after two seconds: one that never returns holds nothing up for longer. */
+  setUp(): Promise<void> {
+    return new Promise((done) => {
+      if (!this.setting.size) return done();
+      this.afterSetUp.push(done);
+      setTimeout(() => {
+        if (!this.afterSetUp.includes(done)) return;
+        record({ kind: "lifecycle", name: "plugin:still-starting", detail: `${[...this.setting].join(", ")}: not waited for any longer` });
+        done();
+      }, 2000);
+    });
+  }
   /** Told when plugins are installed, removed, or turned on or off. */
   onChange?: (change: "install" | "uninstall" | "enable" | "disable", id: string) => void;
   /** Told about each manifest as it is installed, before the plugin starts. */
@@ -731,6 +753,7 @@ export class Remote {
         });
         await this.fiber;
         this.readyDone = true;
+        this.manager.setting.add(this.instance);
         this.markReady();
         record({ kind: "lifecycle", name: "plugin:ready", plugin: this.instance, detail: `in tab ${this.host.tab}` });
         this.manager.settle(this.instance, true);
@@ -739,7 +762,9 @@ export class Remote {
       case "failed":
         record({ kind: "error", name: "plugin:failed", plugin: this.instance, detail: message.error });
         this.manager.settle(this.instance, false);
-        return;
+        return this.manager.began(this.instance);
+      case "started":
+        return this.manager.began(this.instance);
       case "on":
         return this.listen(message.listener, message.name);
       case "off": {
@@ -1001,6 +1026,7 @@ export class Remote {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.manager.began(this.instance);
     this.manager.onDispose?.(this.instance);
     for (const { resolve, timer } of this.pending.values()) {
       clearTimeout(timer);

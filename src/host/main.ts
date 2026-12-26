@@ -270,16 +270,9 @@ async function fetchLink(href: string, priority?: RequestPriority): Promise<{ hr
     warmPlugin(href, source);
     return { href, source, why: "" };
   }
-  let loop: string;
-  try {
-    // Which loop an agent file runs is read by a part only a page that links an agent fetches (src/shared/agent-runner.ts).
-    loop = (await import("../shared/agent-runner")).runnerHref(source, href);
-  } catch {
-    return { href, source: "", why: "its `runner:` isn't an address" };
-  }
-  const runner = await fetch(loop, { priority }).catch((error: Error) => error);
-  if (!(runner instanceof Response && runner.ok)) return { href, source: "", why: `its agent loop ${loop} ${runner instanceof Response ? `answered ${runner.status}` : `didn't load: ${runner.message}`}` };
-  return { href, source, runner: await runner.text(), why: "" };
+  // Which loop an agent file runs is read, and the loop fetched, by a part only a page that links an agent fetches (src/shared/agent-runner.ts).
+  const loop = await import("../shared/agent-runner").then((part) => part.loopOf(source, href, priority));
+  return typeof loop === "string" ? { href, source, runner: loop, why: "" } : { href, source: "", why: loop.why };
 }
 
 async function openApp() {
