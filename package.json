@@ -30,7 +30,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/types.mjs && node scripts/keep-assets.mjs && npm run build:cloudflare",
+    "build": "vite build && node scripts/types.mjs && node scripts/keep-assets.mjs && node scripts/fabric-build.mjs . dist/_fabric-source && npm run build:cloudflare",
     "build:server": "vite build -c vite.server.config.ts",
     "build:cloudflare": "vite build -c vite.cloudflare.config.ts && vite build -c vite.cloudflare-isolate.config.ts",
     "check": "node scripts/check.mjs",
@@ -40,7 +40,7 @@
     "serve": "npm run build && npm run build:server && node --no-warnings src/server/serve.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.space.json && npm run -s build:cloudflare -- --logLevel warn && tsc --noEmit -p tsconfig.cloudflare.json",
     "test:seams": "node --no-warnings tests/seams/run.mjs",
-    "test:server": "npm run build && npm run build:server && node --no-warnings tests/server/run.mjs",
+    "test:server": "npm run build && npm run build:server && node --no-warnings tests/server/run.mjs && node --no-warnings --test tests/server/fabric.test.mjs",
     "test": "npm run build && npm run build:server && node tests/platform.test.mjs",
     "test:project": "node tests/project/run.mjs",
     "reference": "vite build && node scripts/reference.mjs",
