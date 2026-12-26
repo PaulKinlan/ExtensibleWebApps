@@ -39,8 +39,9 @@ interface Env {
   /** The site only: one app's Worker (scripts/deploy-app.mjs) names its app here, and has no Fabric address. */
   EXTENSIBLE_APP?: string;
   FABRIC?: DurableObjectNamespace<Fabric>;
-  /** Secret: the password for /_fabric/admin, which doesn't exist without it. */
-  FABRIC_OWNER_TOKEN?: string;
+  /** Secrets: the Cloudflare Access application on /_fabric/admin, which does not exist without them. */
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
   /** Who is mailed when something arrives, if anyone: it needs EMAIL and EMAIL_FROM too. */
   FABRIC_NOTIFY_TO?: string;
   EMAIL?: { send(message: { to: string[]; from: string; subject: string; text: string }): Promise<unknown> };
@@ -57,7 +58,7 @@ export class Fabric extends DurableObject<Env> {
       asset: (path) => ASSETS.fetch(new Request(new URL(`/_fabric-source/${path}`, request.url))),
       // Set by Cloudflare, over anything the client sent.
       peer: request.headers.get("cf-connecting-ip"),
-      ownerToken: this.env.FABRIC_OWNER_TOKEN,
+      access: this.env,
       ...(EMAIL && from && to && { notify: (subject: string, text: string) => EMAIL.send({ to: [to], from, subject, text }) }),
     });
   }
