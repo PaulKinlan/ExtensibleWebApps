@@ -60,6 +60,8 @@ export const SITE_PAGES = [
   "docs",
   "starter",
   "llms.txt",
+  // The site's own source, for its Fabric address (scripts/fabric-build.mjs).
+  "_fabric-source",
 ];
 
 /** The platform's own top-level folders in dist/: an app can't live at one of these paths. */

@@ -245,7 +245,7 @@ function cacheFirst(request) {
   // server can't be reached the kept copy still answers.
   if (request.cache === "reload") return false;
   const path = new URL(request.url).pathname;
-  return !path.startsWith("/s/") && !path.startsWith("/auth/");
+  return !path.startsWith("/s/") && !path.startsWith("/auth/") && !path.startsWith("/_fabric");
 }
 
 /**

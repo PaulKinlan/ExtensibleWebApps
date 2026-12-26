@@ -35,6 +35,7 @@
   <meta name="color-scheme" content="light dark">
   <title>Extensible Web Apps</title>
   <meta name="description" content="A web app platform where everything is a plugin, explained by a page made of plugins you can switch off, read and change.">
+  <link rel="fabric" href="/_fabric">
   <link rel="stylesheet" href="/platform/host.css">
   <script type="module" src="/platform/host.js"></script>
   <link rel="plugin" href="home/learning-notes.js">
@@ -203,7 +204,7 @@
       <slot name="switchboard"><p class="empty">The switchboard is a plugin too. If it's off, <a href="?reset">turn everything back on</a>.</p></slot>
     </aside>
   </div>
-  <footer>Your notes and switches are kept in this browser only. <a href="?reset">Reset this page</a> · <a href="https://github.com/PaulKinlan/ExtensibleWebApps">Code on GitHub</a>.</footer>
+  <footer>Your notes and switches are kept in this browser only. <a href="?reset">Reset this page</a> · <a href="https://github.com/PaulKinlan/ExtensibleWebApps">Code on GitHub</a> · <a href="/_fabric">Suggest a change</a>, with the <a href="https://fabric.stevekrouse.com/protocol">Fabric protocol</a>.</footer>
   <slot name="debug" float></slot>
   <div class="docs-dock"><slot name="docs"></slot></div>
 </body>
