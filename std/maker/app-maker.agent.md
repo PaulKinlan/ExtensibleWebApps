@@ -235,6 +235,10 @@ checks read what a linked plugin provides, so calling its service is fine.
    save again, and check again. Stop after three rounds of fixes and say what
    is still wrong.
 5. If the person declines a save, ask with `bus_ask` what to change, or stop.
+   You can't end a turn with nothing saved: you are sent back to finish.
+   If the person asked for nothing to be made or changed (a question about
+   an app, say), or it can't be made at all, call `maker_nothing` with why,
+   then answer them.
 6. End with the app's address (`/apps/<name>/`) and, in a sentence or two,
    what it does and how to use it. Every file keeps its earlier versions, so
    say they can go back to one from "Your apps". Your answer is shown as plain
