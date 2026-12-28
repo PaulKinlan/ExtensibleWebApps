@@ -10,6 +10,7 @@ import { watchErrors } from "../page-errors.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { until } from "../until.mjs";
 import { serve } from "../../src/server/serve.ts";
 
 const WHO = '[data-key="housemates:who"]';
@@ -55,8 +56,8 @@ const add = async (page, item) => {
 };
 const get = (page, item) => row(page, LIST, item).locator('input[type="checkbox"]').click();
 const state = (page) => page.evaluate(() => window.__host.command("sync"));
-const settled = (page) =>
-  page.waitForFunction(async () => { const s = await window.__host.command("sync"); return s.connected && s.pending === 0; }, null, { timeout: 40000, polling: 500 }).then(() => true, () => false);
+// Connected, with nothing left to send. (tests/until.mjs: waitForFunction would not wait for `sync`.)
+const settled = async (page) => !!(await until(page, async () => { const s = await window.__host.command("sync"); return s.connected && s.pending === 0; }, null, { timeout: 40000 }));
 
 export default async function ({ check, context, errors }) {
   const browser = context.browser();

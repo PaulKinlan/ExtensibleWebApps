@@ -6,6 +6,7 @@
 // the other, and a record both changed ends up the same, with the loser's
 // version kept as a draft. tests/server/run.mjs checks the space's side alone.
 import { watchErrors } from "../page-errors.mjs";
+import { until } from "../until.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -126,16 +127,25 @@ export default (ctx) => { ctx.on('data:changed:library', (change) => ctx.log('bo
     await rename(ann.page, "Middlemarch", "Middlemarch, by Ann");
     await rename(ben.page, "Middlemarch", "Middlemarch, by Ben");
     server = await serve({ ...options, port });
-    const settled = async (page) => page.waitForFunction(async () => { const s = await window.__host.command("sync"); return s.connected && s.pending === 0; }, null, { timeout: 40000, polling: 500 }).then(() => true, () => false);
-    await settled(ann.page);
-    await settled(ben.page);
-    await ann.page.waitForTimeout(1000);
-    const final = { ann: (await titles(ann.page)).filter((t) => t.includes("Middlemarch")), ben: (await titles(ben.page)).filter((t) => t.includes("Middlemarch")) };
-    const drafts = [...(await sync(ann.page)).drafts, ...(await sync(ben.page)).drafts];
+    // Each device connects again a second or more after the server went, and only then sends its edit and
+    // hears the answer. So this waits for each to be connected with nothing left to send (tests/until.mjs:
+    // waitForFunction would not wait for `sync`), and then for what is read below: the tables are drawn a
+    // moment after the records change.
+    const settled = (page) => until(page, async () => { const s = await window.__host.command("sync"); return s.connected && s.pending === 0; }, null, { timeout: 40000 });
+    const inStep = { ann: !!(await settled(ann.page)), ben: !!(await settled(ben.page)) };
+    const read = async () => ({
+      final: { ann: (await titles(ann.page)).filter((t) => t.includes("Middlemarch")), ben: (await titles(ben.page)).filter((t) => t.includes("Middlemarch")) },
+      drafts: [...(await sync(ann.page)).drafts, ...(await sync(ben.page)).drafts],
+    });
+    let { final, drafts } = await read();
+    for (let i = 0; i < 40 && !(drafts.length >= 1 && final.ann.length === 1 && JSON.stringify(final.ann) === JSON.stringify(final.ben)); i++) {
+      await ann.page.waitForTimeout(250);
+      ({ final, drafts } = await read());
+    }
     check(
       "a space: a record two people changed while apart ends up the same on both, and the other version is kept as a draft",
-      final.ann.length === 1 && JSON.stringify(final.ann) === JSON.stringify(final.ben) && drafts.length === 1 && /Middlemarch, by (Ann|Ben)/.test(JSON.stringify(drafts[0].mine)) && !final.ann[0].includes(drafts[0].mine?.title),
-      JSON.stringify({ final, drafts }),
+      inStep.ann && inStep.ben && final.ann.length === 1 && JSON.stringify(final.ann) === JSON.stringify(final.ben) && drafts.length === 1 && /Middlemarch, by (Ann|Ben)/.test(JSON.stringify(drafts[0].mine)) && !final.ann[0].includes(drafts[0].mine?.title),
+      JSON.stringify({ final, drafts, inStep }),
     );
     // The page that lost hears whose version won.
     const winner = final.ann[0]?.includes("by Ann") ? "ann" : "ben";

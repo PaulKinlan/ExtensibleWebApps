@@ -4,6 +4,7 @@
 // no file, and still opens by way of 404.html.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { watchErrors } from "../page-errors.mjs";
+import { until } from "../until.mjs";
 import { folderPages } from "../../scripts/folder-pages.mjs";
 import { hintedFiles } from "../../sw/preload-hints.js";
 
@@ -41,7 +42,7 @@ export default async function ({ check, context, URL, errors }) {
     // The next visit: the service worker answers the folder with the app's page, as before.
     await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
     // It answers with the folder's app.html, which the first visit never asked for: kept all the same, so the visit back doesn't wait on the network for it.
-    const kept = await page.waitForFunction(async () => !!(await caches.match("/demos/habits/app.html")), null, { timeout: 10000 }).then(() => true, () => false);
+    const kept = !!(await until(page, async () => !!(await caches.match("/demos/habits/app.html")), null, { timeout: 10000 }));
     check("after a first visit to the folder the service worker has kept the app's page it will answer with", kept);
     await page.goto(`${URL}demos/habits/`);
     const again = await page.waitForSelector('[data-key="habits:habits"] ui-form', { timeout: 15000 }).then(() => true, () => false);
