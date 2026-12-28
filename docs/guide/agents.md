@@ -87,10 +87,19 @@ Any plugin can listen to these with `hook:listen:agent:<name>`, or `hook:listen:
 | --- | --- |
 | `agent:wake` | `{ agent, run, trigger: { kind, name }, as? }`: a run began. `kind` is `hook`, `check`, `command`, `message` or `topic`; `as` is `"person"` when the agent [acts for the person](#acting-for-the-person) in this run. |
 | `agent:toolResult` | `{ agent, run, tool, ok }`: the agent called a tool; `ok` is false if the call failed. |
-| `agent:done` | `{ agent, run, stopReason, steps, tools, usage: { input, output }, verdict? }`: a run ended. `stopReason` is `completed`, `steps` (it reached its step limit), `budget`, `error` or `timeout` (a check that ran out of time). A check's run says its `verdict`, `allow` or `block`. |
+| `agent:done` | `{ agent, run, stopReason, steps, tools, usage: { input, output }, verdict? }`: a run ended. `stopReason` is `completed`, `steps` (it reached its step limit), `budget`, `error`, `timeout` (a check that ran out of time), `length` (the model's answer was cut off) or `unfinished` ([its work wasn't done](#stopping-isnt-finishing)). A check's run says its `verdict`, `allow` or `block`. |
 | `agent:budget` | `{ agent, limit, used, max }`: the agent reached `runs-per-hour` or `tokens-per-day`, so a run didn't start or was stopped. |
 
 One more hook isn't an event: `agent:beforeTool`, `{ agent, run, tool, args, chain }`, comes before each tool call an agent makes, and a listener may return `{ block: reason }` to stop it; the agent is told the reason. It carries the call's arguments, so listening needs `hook:intercept:agent:beforeTool`, which `hook:listen:agent:*` doesn't give.
+
+## Stopping isn't finishing
+
+A model that stops hasn't always finished. Two things are caught by the loop, so a person isn't told "done" with nothing to show for it:
+
+- **An answer that was cut off.** When the model's own length limit cuts an answer short, what it was writing (often a tool call with whole files in it) is lost. The loop tells the model so and asks it to go on in smaller steps, twice at most. After that the run ends with `stopReason: "length"` and words for the person about what to try.
+- **Work that isn't done.** Before a run ends as completed, the loop asks `agent:beforeDone`, `{ agent, run, tools, last }`. A listener that knows the work isn't done returns `{ block: "what is missing" }`: the agent is told, and goes on. This happens at most twice a run, inside its steps and tokens; then `last` is true, and a block ends the run as `unfinished` with the listener's reason as the run's text, so on `last` write it for the person: what happened, and what to try. Listening needs `hook:intercept:agent:beforeDone`. It carries nothing the model said.
+
+The app maker uses the second: the `maker` service doesn't let an agent that may make apps finish unless a save was accepted in the run and each app it saved has its page and every plugin the page lists ([std/maker/module.ts](../../std/maker/module.ts)). An agent asked for nothing to make says so with `maker_nothing`.
 
 ## Checks: stopping something before it happens
 

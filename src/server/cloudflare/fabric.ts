@@ -14,6 +14,7 @@ import {
   identify,
   type Identity,
   isAccessConfigured,
+  readOwners,
   type Role,
 } from "./fabric-access.ts";
 import { handleMcp, type McpTool } from "./fabric-mcp.ts";
@@ -639,6 +640,25 @@ async function ownerRoute(req: Request, site: FabricSite, host: FabricHost): Pro
   if (!host.access || !isAccessConfigured(host.access)) return notFound();
   const who = await identify(req, host.access);
   if (!who) return text("This needs the owner's Cloudflare Access sign-in", 403, {});
+  // Only someone Access admitted is told how the list stands, and never who is on it.
+  const list = readOwners(host.access);
+  if ("problem" in list) {
+    return text(
+      `The owner page is closed, because ${list.problem}. Set the secret ACCESS_OWNERS on this Worker to ` +
+        "the owner's email address (and the Client ID of each service token an agent uses), separated by " +
+        "commas, then load this page again.",
+      403,
+      {},
+    );
+  }
+  if (!list.owners.has(who.id)) {
+    return text(
+      "Cloudflare Access let you in, but you are not named as an owner of this site. " +
+        "The owner can add you to the secret ACCESS_OWNERS on this Worker.",
+      403,
+      {},
+    );
+  }
   return fabricOwnerPage(req, site, host, who);
 }
 
