@@ -86,11 +86,12 @@ A space's server runs the same kernel and the same gate, so everything above hol
 
 ## 9. Around the app: the site's own defences
 
-Four things protect the site as a whole, apart from what keeps a plugin in its place.
+Five things protect the site as a whole, apart from what keeps a plugin in its place.
 
 - **The page policy.** Every page is sent with Trusted Types, scripts only from the site's own files, no frames of other sites, and the device features no app uses turned off ([Installing, offline, and opening files](guide/installing-and-files.md), [`public/_headers`](../public/_headers)).
 - **Https only, for a day.** Every file is sent with `Strict-Transport-Security: max-age=86400`: a browser that has been here over https comes back over https for the next day, whatever link it follows. It is one day, for this host only, on purpose. A longer time, `includeSubDomains` and `preload` reach every other host under the same domain and a list built into browsers that takes months to leave, so they are the domain owner's to decide; [`tests/checks/transport-security.mjs`](../tests/checks/transport-security.mjs) holds the header to exactly this until they do.
 - **A plugin added from the site is the one the site listed.** Each plugin the site offers has a fingerprint of its files in `/packages/index.json`, and one whose files don't match is not added. A mismatch is checked once more against the server first, because just after a deploy a kept copy of the list or the file can be of the older version ([Plugin fingerprints](guide/plugin-fingerprints.md)).
+- **The owner of the site's Fabric address is named twice.** `/_fabric/admin` is behind Cloudflare Access, and the Worker checks the signature on what Access sends. That is not enough by itself: the person or agent must also be named in the secret `ACCESS_OWNERS`, so widening the Access policy later does not make everyone it admits the owner. With no list, or a list with an entry that can't be read, the page refuses everyone ([The site's Fabric address](server.md#the-sites-fabric-address)).
 - **The code is scanned.** GitHub's CodeQL reads the JavaScript and TypeScript when main changes and once a week, and lists what it finds under the repository's Security tab ([`.github/workflows/code-scanning.yml`](../.github/workflows/code-scanning.yml)). Dependabot proposes dependency updates weekly.
 
 ## What it doesn't do yet

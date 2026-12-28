@@ -42,6 +42,8 @@ interface Env {
   /** Secrets: the Cloudflare Access application on /_fabric/admin, which does not exist without them. */
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
+  /** Secret: who Access must name for them to be the owner. Without it the owner page refuses everyone. */
+  ACCESS_OWNERS?: string;
   /** Who is mailed when something arrives, if anyone: it needs EMAIL and EMAIL_FROM too. */
   FABRIC_NOTIFY_TO?: string;
   EMAIL?: { send(message: { to: string[]; from: string; subject: string; text: string }): Promise<unknown> };

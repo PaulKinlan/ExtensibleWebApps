@@ -10,8 +10,15 @@
 //                     as: "person" when the agent acts for the person in this run
 //   agent:toolResult  the agent called a tool: { agent, run, tool, ok }
 //   agent:done        a run ended: { agent, run, stopReason, steps, tools, usage, verdict? }
-//                     stopReason: completed | steps | budget | error | timeout;
+//                     stopReason: completed | steps | budget | error | timeout |
+//                     length (the model's answer was cut off) | unfinished;
 //                     verdict, for a check: allow | block
+//   agent:beforeDone  an agent is about to end a run as completed: { agent, run, tools, last }.
+//                     A listener that knows its work isn't done (the maker, when no app
+//                     was saved) may return { block: what is missing }: the agent is
+//                     told, and goes on. That happens at most BACK times a run; then
+//                     `last` is true, and a block ends the run as unfinished, with
+//                     the listener's words as what the person is told.
 //   agent:beforeTool  an agent is about to call a tool: { agent, run, tool, args }.
 //                     A listener (a security agent, say) may return { block: reason }.
 //   agent:budget      an agent reached a limit, so a run didn't start or stopped:
@@ -49,6 +56,8 @@ const base = (instance: string) => instance.split("@")[0];
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const HOUR = 3_600_000;
 const today = () => new Date().toISOString().slice(0, 10);
+/** How often a run may be sent back to finish its work (agent:beforeDone), so it can't go round for ever. */
+const BACK = 2;
 
 /** What an agent has used: runs in the hour that began at `hour`, tokens on `day`. */
 type Usage = { hour: number; runs: number; day: string; tokens: number };
@@ -56,6 +65,8 @@ type Run = {
   agent: string;
   instance: string;
   tools: number;
+  /** How often it was sent back to finish (agent:beforeDone). */
+  back: number;
   usage: { input: number; output: number };
   /** The provider that answered the run's first request: the rest of the run asks it too, since each answer carries that vendor's own state. */
   provider?: string;
@@ -73,7 +84,8 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
   kernel.hook("agent:wake", { mode: "emit", args: "{ agent, run, trigger: { kind, name }, as? }", description: "An agent began a run. kind is hook, check (it was asked whether something may happen), command, message or topic. as is \"person\" when it acts for the person in this run (acts-as: person)." });
   kernel.hook("agent:beforeTool", { mode: "serial", timeoutMs: 1000, agentTimeoutMs: 15_000, onFailure: "open", args: "{ agent, run, tool, args, chain }", description: "An agent is about to call one of its tools, with these arguments. chain is the agents in the call's line: the caller, and any agents whose tool call it is checking. Return { block: reason } to stop the call; the agent hears the reason." });
   kernel.hook("agent:toolResult", { mode: "emit", args: "{ agent, run, tool, ok }", description: "An agent called one of its tools; ok is false if the call failed." });
-  kernel.hook("agent:done", { mode: "emit", args: "{ agent, run, stopReason, steps, tools, usage: { input, output }, verdict? }", description: "An agent's run ended. stopReason is completed, steps (it reached its step limit), budget, error or timeout (a check that ran out of time). A check's run says its verdict: allow or block." });
+  kernel.hook("agent:done", { mode: "emit", args: "{ agent, run, stopReason, steps, tools, usage: { input, output }, verdict? }", description: "An agent's run ended. stopReason is completed, steps (it reached its step limit), budget, error, timeout (a check that ran out of time), length (the model's answer was cut off before it finished) or unfinished (agent:beforeDone found its work not done). A check's run says its verdict: allow or block." });
+  kernel.hook("agent:beforeDone", { mode: "serial", timeoutMs: 1000, onFailure: "open", args: "{ agent, run, tools, last }", description: "An agent is about to end a run as completed (not a check). A listener that knows the work isn't done may return { block: what is missing }: the agent is told and goes on, at most twice a run. Then last is true, and a block ends the run as unfinished, with the reason as what the person is told: say what happened and what to try." });
   kernel.hook("agent:budget", { mode: "emit", args: '{ agent, limit: "runs-per-hour" | "tokens-per-day", used, max }', description: "An agent reached one of its limits, so a run didn't start or was stopped." });
 
   const FILE = "agents/usage.json";
@@ -123,7 +135,7 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
     if (!r) return;
     runs.delete(run);
     clearTimeout(r.timer);
-    const stopReason = ["completed", "steps", "budget", "error", "timeout"].includes(e.stopReason as string) ? e.stopReason : "error";
+    const stopReason = ["completed", "steps", "budget", "error", "timeout", "length", "unfinished"].includes(e.stopReason as string) ? e.stopReason : "error";
     // The model's last words stay in the trace, for the person; listeners hear only how the run ended.
     if (e.text) record({ kind: "lifecycle", name: "agent:done", plugin: r.agent, detail: String(e.text).slice(0, 2000) });
     const verdict = e.verdict === "allow" || e.verdict === "block" ? { verdict: e.verdict } : {};
@@ -144,6 +156,7 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
       begin: { args: "(trigger)", returns: "{ ok: true, run } or { ok: false, reason }", description: "For agents: starts a run, if the agent is within its limits. The agent loop calls it." },
       complete: { args: "(run, request)", returns: "llm.complete's answer with ok: true, or { ok: false, reason }", description: "For agents: llm.complete, counted against the agent's tokens a day." },
       tool: { args: "(run, name, args)", returns: "{ ok, value?, error? }", description: "For agents: tools.call, as the agent, told to the app as agent:toolResult." },
+      finishing: { args: "(run)", returns: "{ ok: true } or { ok: false, reason, last }", description: "For agents: asks whether a run may end as completed (agent:beforeDone). With ok false the agent goes on, told the reason; with last true it ends the run as unfinished, with the reason as its text." },
       end: { args: "(run, { stopReason, text, steps, verdict? })", returns: "true", description: "For agents: ends a run, told to the app as agent:done." },
     },
     capability: (method, args) => (method === "run" ? `agents:run:${String(args[0])}` : undefined),
@@ -209,7 +222,7 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
         const asked = (t.kind === "message" || t.kind === "command") && !!from && !isAgent(from);
         const why = t.kind === "message" ? `You sent it a message through ${remote.installed.get(from)?.manifest.name ?? from}.` : `${remote.installed.get(from)?.manifest.name ?? from} ran its ${String(t.name)} command.`;
         const acting = config.actsAs === "person" && asked && (await reviewed(instance, ACTS_AS, "who its changes are made as", "", "", why, dispatch).then(() => true, () => false));
-        const r: Run = { agent: config.id, instance, tools: 0, usage: { input: 0, output: 0 }, chain: [...new Set([...chain, config.id])], acting };
+        const r: Run = { agent: config.id, instance, tools: 0, back: 0, usage: { input: 0, output: 0 }, chain: [...new Set([...chain, config.id])], acting };
         runs.set(run, r);
         root.emit(dispatch, "agent:wake", { agent: config.id, run, trigger: { kind: String(t.kind), name: String(t.name) }, ...(acting ? { as: "person" } : {}) });
         // A check has as long as the hook gives an agent. Past it the action has gone on without it,
@@ -255,6 +268,14 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
         }
         root.emit(dispatch, "agent:toolResult", { agent: config.id, run: args[0], tool: name, ok: result.ok });
         return result;
+      }
+      if (method === "finishing") {
+        const r = runOf(instance, args[0]);
+        const last = r.back >= BACK;
+        const verdict = await root.serial(dispatch, "agent:beforeDone", { agent: config.id, run: args[0], tools: r.tools, last });
+        if (!isObject(verdict) || !("block" in verdict)) return { ok: true };
+        r.back++;
+        return { ok: false, reason: String(verdict.block), last };
       }
       if (method === "end") {
         runOf(instance, args[0]);

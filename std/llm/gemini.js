@@ -244,6 +244,12 @@ export default function (ctx) {
       if (kept) return `Google didn't accept that API key, and it couldn't be forgotten (${kept}). Reset this app's data to give another.`;
       return "Google didn't accept that API key, so it has been forgotten. Ask again and paste the key once more.";
     }
+    // Out of credit, or asked too often: the vendor's own sentence ("Your prepayment credits are depleted") tells a person nothing to do.
+    const said = String(data.error?.message ?? "");
+    if (response.status === 429 || data.error?.status === "RESOURCE_EXHAUSTED") {
+      if (/credit|billing|prepay|payment/i.test(said)) return "The Google account this Gemini key belongs to is out of credit, so Gemini didn't answer. Add credit to it (Google AI Studio, under Billing) and ask again, or pick a different model.";
+      return "Google has had as many requests from this Gemini key as it allows for now. Wait a minute and ask again, or pick a different model.";
+    }
     return data.error?.message ?? `HTTP ${response.status}`;
   }
   async function list() {

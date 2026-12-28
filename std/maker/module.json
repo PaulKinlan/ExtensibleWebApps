@@ -10,6 +10,15 @@
         "description": "The apps the person has made.",
         "params": []
       },
+      "nothing": {
+        "args": "(why)",
+        "returns": "{ ok: true }",
+        "needs": "apps:read",
+        "description": "For an agent that makes apps: says that this turn saves nothing, because the person asked for nothing to be made or changed (a question, say) or it can't be made. Without it, or a save, the agent is sent back to finish.",
+        "params": [
+          { "name": "why", "schema": { "type": "string", "description": "Why nothing is saved, in a sentence" } }
+        ]
+      },
       "read": {
         "args": "(app, file)",
         "returns": "the file's text",

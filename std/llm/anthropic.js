@@ -228,6 +228,10 @@ export default function (ctx) {
       if (kept) return `Anthropic didn't accept that API key, and it couldn't be forgotten (${kept}). Reset this app's data to give another.`;
       return "Anthropic didn't accept that API key, so it has been forgotten. Ask again and paste the key once more.";
     }
+    // Out of credit, or asked too often: say what happened and what to do, not the vendor's own sentence.
+    const said = String(data.error?.message ?? "");
+    if (/credit balance|billing/i.test(said)) return "The Anthropic account this Claude key belongs to is out of credit, so Claude didn't answer. Add credit to it (the Claude Console, under Billing) and ask again, or pick a different model.";
+    if (response.status === 429) return "Anthropic has had as many requests from this Claude key as it allows for now. Wait a minute and ask again, or pick a different model.";
     return data.error?.message ?? `HTTP ${response.status}`;
   }
   async function list() {
