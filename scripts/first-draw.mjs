@@ -2,7 +2,7 @@
 // What every app pays before its first view is on the page, measured from the build in dist/:
 //
 //   npm run first-draw                         every demo and the front page
-//   npm run first-draw -- demos/habits/        only the apps named
+//   npm run first-draw -- demos/habits/        only the apps named (/ is the front page)
 //   npm run first-draw -- --json out.json      also write the numbers to a file
 //   npm run first-draw -- --against base.json  and say what changed since those numbers (main's, on a pull request)
 //   npm run first-draw -- --dist other/dist    measure another build (main's, checked out beside this one)
@@ -48,7 +48,7 @@ if (!existsSync(join(DIST, "platform/host.js"))) throw new Error(`There is no bu
 
 /** The apps measured: the ones named, or every demo and the front page. */
 const apps = args.length
-  ? args.map((a) => a.replace(/^\/+/, "").replace(/\/?$/, "/"))
+  ? args.map((a) => a.replace(/^\/+/, "").replace(/\/?$/, "/").replace(/^\/$/, ""))
   : ["", ...readdirSync(join(DIST, "demos")).filter((d) => existsSync(join(DIST, "demos", d, "app.html"))).map((d) => `demos/${d}/`)];
 
 // ---- The server: dist/ as a host serves it, each response one round trip late ----

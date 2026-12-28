@@ -29,3 +29,32 @@ export function runnerName(text: string): string | undefined {
 export function runnerHref(text: string, agentHref: string): string {
   return new URL(runnerName(text) ?? DEFAULT_RUNNER, agentHref).href;
 }
+
+/** Loops on their way, by address. */
+const loops = new Map<string, Promise<string | { why: string }>>();
+
+/**
+ * The source of the loop an agent file runs, for the page that links the agent: fetched once however many of the
+ * app's agents run it. Three agents that each asked for the standard loop were three requests for one address,
+ * and a browser sends the second only when the first has answered, so an app waited two round trips more before
+ * any view. Kept only while the answer is on its way: an app opened again later reads the loop afresh.
+ * Answers `why` in place of the source when there is none to run.
+ */
+export function loopOf(text: string, agentHref: string, priority?: "high" | "low" | "auto"): Promise<string | { why: string }> {
+  let loop: string;
+  try {
+    loop = runnerHref(text, agentHref);
+  } catch {
+    return Promise.resolve({ why: "its `runner:` isn't an address" });
+  }
+  const asked = loops.get(loop);
+  if (asked) return asked;
+  const source = fetch(loop, { priority })
+    .then<string | { why: string }, { why: string }>(
+      (response) => (response.ok ? response.text() : { why: `its agent loop ${loop} answered ${response.status}` }),
+      (error: Error) => ({ why: `its agent loop ${loop} didn't load: ${error.message}` }),
+    )
+    .finally(() => loops.delete(loop));
+  loops.set(loop, source);
+  return source;
+}

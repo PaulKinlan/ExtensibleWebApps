@@ -79,6 +79,7 @@ const ON_DEMAND = [
   "diff.ts",
   "legacy.ts",
   "manifest-fields.ts",
+  "moves.ts",
   "net.json",
   "net.ts",
   "panel-commands.ts",

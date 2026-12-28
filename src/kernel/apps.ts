@@ -15,6 +15,9 @@ import { readManifest } from "./manifest";
 import type { RemotePlugins } from "./remote";
 import { record } from "./trace";
 
+/** Hears what is known of a link's plugin before it has started: its id, or why it won't run. */
+type Known = (opened: Opened, final?: boolean) => void;
+
 /** A linked file and its source; for an agent file, `runner` is the source of the loop it runs. */
 type Link = { href: string; source: string; runner?: string };
 
@@ -40,10 +43,14 @@ export function apps(remote: RemotePlugins, hosts: Hosts, isOff: (id: string) =>
   }
 
   /** Installs and starts an app plugin; resolves to an error, or undefined if it runs (or is off by choice). */
-  async function start(id: string, source: string, href: string): Promise<string | undefined> {
+  async function start(id: string, source: string, href: string, known: Known): Promise<string | undefined> {
     // Turning a plugin off in the workbench is saved; reopening its app keeps it off.
     const enabled = !(await isOff(id));
-    const result = await remote.install(source, { origin: "app", href, enabled });
+    // (Installing runs as far as asking a tab for the plugin's worker before it first waits: the kernel modules it
+    // uses are running by now, kernel.ts.)
+    const installing = remote.install(source, { origin: "app", href, enabled });
+    known({ href, id });
+    const result = await installing;
     if (!result.ok) return result.error;
     if (enabled && !result.started) return "It didn't start; the trace says why";
     return undefined;
@@ -65,7 +72,14 @@ export function apps(remote: RemotePlugins, hosts: Hosts, isOff: (id: string) =>
     return { next, sources };
   }
 
-  async function openOne(host: Host, link: Link): Promise<Opened> {
+  /** `known` hears the link's plugin once it is installed and its worker asked for, or as soon as it is plain what became of it. */
+  async function openOne(host: Host, link: Link, known: Known): Promise<Opened> {
+    const opened = await opening(host, link, known);
+    known(opened, true);
+    return opened;
+  }
+
+  async function opening(host: Host, link: Link, known: Known): Promise<Opened> {
     const { href } = link;
     let id: string;
     let source: string;
@@ -100,9 +114,11 @@ export function apps(remote: RemotePlugins, hosts: Hosts, isOff: (id: string) =>
 
     let pending = installing.get(id);
     if (!pending) {
-      pending = start(id, source, href).finally(() => installing.delete(id));
+      pending = start(id, source, href, known).finally(() => installing.delete(id));
       installing.set(id, pending);
     }
+    // Another tab's open is installing it: this tab knows it as soon as it is installed, too.
+    else if (remote.installed.has(id)) known({ href, id });
     const error = await pending;
     if (error) {
       release(id, host.tab);
@@ -129,11 +145,29 @@ export function apps(remote: RemotePlugins, hosts: Hosts, isOff: (id: string) =>
       for (const id of before) if (!next.has(id)) release(id, host.tab);
       linked.set(host.tab, new Set());
       const started = remote.expect(sources);
-      const plugins = await Promise.all(links.map((link) => openOne(host, link))).finally(started);
+      // The tab is told which plugins the app runs as soon as each is installed and its worker asked for, and again
+      // when all have started (or said why not). A tab shows only its own app's views, and keeps the rest back, so
+      // until it knows whose they are it can draw none: told only at the end, an app's first view waited for its
+      // slowest plugin, an agent or a model that draws nothing included.
+      const tell = (plugins: Opened[]) => hosts.list.includes(host) && hosts.send(host, { t: "opened", plugins: plugins.map(describe), ...(components?.length ? { components } : {}) });
+      const early: Opened[] = [];
+      let left = links.length;
+      let finished = 0;
+      const plugins = await Promise.all(
+        links.map((link, at) =>
+          openOne(host, link, (opened, final) => {
+            if (final) finished++;
+            // The first word on each link counts. The last link heard from sends the list, unless every plugin has started by then.
+            if (early[at]) return;
+            early[at] = opened;
+            if (!--left && finished < links.length) tell(early);
+          }),
+        ),
+      ).finally(started);
       const now = linked.get(host.tab)!;
       for (const id of before) if (next.has(id) && !now.has(id)) release(id, host.tab);
       record({ kind: "lifecycle", name: "app:open", detail: `${host.tab}: ${plugins.map((p) => p.id ?? `${p.href} (${p.error})`).join(", ")}` });
-      if (hosts.list.includes(host)) hosts.send(host, { t: "opened", plugins: plugins.map(describe), ...(components?.length ? { components } : {}) });
+      tell(plugins);
     },
 
     /**
