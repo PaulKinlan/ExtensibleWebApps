@@ -328,6 +328,14 @@ Needs: nothing.
 
 For agents: ends a run, told to the app as agent:done.
 
+#### agents.finishing
+
+`agents.finishing(run)` → { ok: true } or { ok: false, reason, last }
+
+Needs: nothing.
+
+For agents: asks whether a run may end as completed (agent:beforeDone). With ok false the agent goes on, told the reason; with last true it ends the run as unfinished, with the reason as its text.
+
 #### agents.list
 
 `agents.list()` → [{ id, name, description, actsAs, hooks, checks, commands, inbox, topics, limits, used: { runs, tokens } }]
@@ -1320,6 +1328,14 @@ Needs: `apps:read`.
 
 The apps the person has made.
 
+#### maker.nothing
+
+`maker.nothing(why)` → { ok: true }
+
+Needs: `apps:read`.
+
+For an agent that makes apps: says that this turn saves nothing, because the person asked for nothing to be made or changed (a question, say) or it can't be made. Without it, or a save, the agent is sent back to finish.
+
 #### maker.openFolder
 
 `maker.openFolder(app?)` → { ok, app, url, saved, problems, skipped? } or { ok: false, error }
@@ -1904,6 +1920,14 @@ Mode: `emit`. Listening needs `account`.
 
 Listeners get `{}`.
 
+### `agent:beforeDone`
+
+An agent is about to end a run as completed (not a check). A listener that knows the work isn't done may return { block: what is missing }: the agent is told and goes on, at most twice a run. Then last is true, and a block ends the run as unfinished, with the reason as what the person is told: say what happened and what to try.
+
+Mode: `serial`, 1000 ms per listener, fails open. Listening needs `hook:intercept:agent:beforeDone`.
+
+Listeners get `{ agent, run, tools, last }`.
+
 ### `agent:beforeTool`
 
 An agent is about to call one of its tools, with these arguments. chain is the agents in the call's line: the caller, and any agents whose tool call it is checking. Return { block: reason } to stop the call; the agent hears the reason.
@@ -1922,7 +1946,7 @@ Listeners get `{ agent, limit: "runs-per-hour" | "tokens-per-day", used, max }`.
 
 ### `agent:done`
 
-An agent's run ended. stopReason is completed, steps (it reached its step limit), budget, error or timeout (a check that ran out of time). A check's run says its verdict: allow or block.
+An agent's run ended. stopReason is completed, steps (it reached its step limit), budget, error, timeout (a check that ran out of time), length (the model's answer was cut off before it finished) or unfinished (agent:beforeDone found its work not done). A check's run says its verdict: allow or block.
 
 Mode: `emit`. Listening needs `hook:listen:agent:done`.
 
@@ -2267,7 +2291,7 @@ A plugin lists what it needs in its manifest's `permissions`; the gate checks ev
 | `account` | Call account.get, account.post, account.space-key, account.register, account.signin, account.start, account.load, account.keys, account.keys:protect, account.keys:unlock, account.keys:remove, account.notifications, account.came. |
 | `agents:run:<agent>` | Call agents.run. |
 | `apps:make` | Call maker.save, maker.remove, maker.restore, maker.openFolder, maker.share, maker.accept, maker.copyIn, maker.takeLink, maker.unshare. |
-| `apps:read` | Call maker.list, maker.read, maker.history, maker.version, maker.saveToFolder, maker.shared, maker.ownApps, maker.link, maker.linked, maker.dropLink, maker.check. |
+| `apps:read` | Call maker.list, maker.nothing, maker.read, maker.history, maker.version, maker.saveToFolder, maker.shared, maker.ownApps, maker.link, maker.linked, maker.dropLink, maker.check. |
 | `audio` | Call audio.registerProcessor, audio.play, audio.cancel, audio.stop, audio.render, audio.mix, audio.keep, audio.forget, audio.playClip, audio.open, audio.save. |
 | `audio, or audio:kept:<of>` | Call audio.load, audio.kept. |
 | `bus:ask` | Call bus.ask. |
