@@ -154,7 +154,8 @@ export async function hintsFor(html, at, read, platform = {}) {
         const runner = /^\s*runner\s*:\s*(["']?)([^\s"'#]+)\1/m.exec(front)?.[2] ?? "/std/agents/runner.js";
         const loop = path(runner, new URL(href, page));
         if (loop && (await read(loop)) !== undefined) add(loop, "fetch");
-        for (const name of /^\s*outside\s*:\s*true\b/m.test(front) ? ["outside", "tools"] : ["agents", "bus", "tools"]) services.add(name);
+        const outside = /^\s*outside\s*:\s*true\b/m.test(front);
+        for (const name of outside ? ["outside", "tools"] : ["agents", "bus", "tools"]) services.add(name);
         return;
       }
       const manifest = manifestText(source);

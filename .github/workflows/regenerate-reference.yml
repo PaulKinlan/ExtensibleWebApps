@@ -7,7 +7,8 @@
 # different. A pull request that changes the kernel's API leaves the file alone;
 # it is rewritten a few minutes after the merge.
 #
-# On a pull request, the `untouched` job fails if the branch changes any
+# On a pull request, and when started on a branch by hand or by the
+# keep-prs-current bot, the `untouched` job fails if the branch changes any
 # generated file (docs/api.md, or the registry and gallery files the build
 # makes: scripts/generated.mjs), and says how to put it back.
 #
@@ -31,7 +32,7 @@ concurrency:
 
 jobs:
   untouched:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -39,9 +40,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Started by hand or by the keep-prs-current bot, this tests the branch with main merged in, as a pull
+      # request's run does (.github/actions/with-main).
+      - uses: ./.github/actions/with-main
+
       - name: Generated files are left to main
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          # Started by the bot or by hand on a branch there is no pull request to ask: main is the base.
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         run: |
           base=$(git merge-base "$BASE" HEAD)
           # Any change to docs/api.md, deleting it too; removing a registry file is the tidy-up, so only adding or changing one counts.
@@ -56,7 +62,7 @@ jobs:
           exit 1
 
   reference:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

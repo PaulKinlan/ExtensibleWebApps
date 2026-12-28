@@ -11,6 +11,9 @@
 # module, take a request off the path to the first view), in the same pull
 # request, not a red check (docs/layers.md, "The kernel stays small").
 #
+# The keep-prs-current bot starts it too, on a pull request's branch when main
+# has moved on, so the newest main is what the branch is measured against.
+#
 # Nor does it fail when it can't measure (a runner that couldn't install the
 # browser, say): every step may fail without the check going red, and the
 # run's log says what happened.
@@ -34,6 +37,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+
+      # Started by hand or by the keep-prs-current bot, this tests the branch with main merged in, as a pull
+      # request's run does (.github/actions/with-main).
+      - uses: ./.github/actions/with-main
 
       # main, beside it, to measure against.
       - uses: actions/checkout@v7

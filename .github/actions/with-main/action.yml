@@ -1,0 +1,20 @@
+# Makes a run that was started by hand, or by the keep-prs-current bot, test what a pull request's run tests:
+# the branch with main merged in. A `pull_request` run is given that merge by GitHub; a `workflow_dispatch`
+# run on a branch is given the branch alone, so this step merges main into the checkout, on the runner only
+# (nothing is pushed). Its results attach to the branch's head commit, which is where the pull request shows
+# them.
+#
+# On a pull request's own run, and on main, it does nothing.
+#
+# Put it straight after the checkout of the branch, in every job of a workflow named in .github/pr-checks.txt.
+
+name: With main
+description: When started by hand or by the bot on a branch, merge main into the checkout, as a pull request's run has it.
+
+runs:
+  using: composite
+  steps:
+    - name: Merge main in, as a pull request's run has it
+      if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/with-main.sh"

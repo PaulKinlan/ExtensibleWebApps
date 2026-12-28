@@ -4,7 +4,12 @@
 #
 # It runs when main changes and once a week, so a new kind of check GitHub adds is tried on code that
 # hasn't changed. It doesn't run on pull requests: a finding never stops a merge, it is a list someone
-# reads. The weekly health review reads it and puts what is real on the gap list.
+# reads.
+#
+# Who reads it: someone signed in with access to the repository's Security tab. Nothing automatic can (the
+# weekly health review is refused the list), so each run ends by writing how many findings are open, by
+# how serious, to its own summary and log. Only the numbers: the repository is public, and what an unfixed
+# finding is and where it is stays under the Security tab, which only people with access can open.
 #
 # No build and no secrets: CodeQL reads the files as they are. vendor/ is other people's built code
 # (Mermaid), which their own projects scan.
@@ -56,3 +61,37 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: "/language:javascript-typescript"
+
+      # How many are open on main, by how serious, and nothing else about them (see the top of this file).
+      # GitHub takes a moment to file a run's results, so this may be one run behind. It never fails the run.
+      - name: Say how many findings are open
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sleep 30
+          page=1
+          : > levels.txt
+          while :; do
+            got=$(gh api "repos/$REPO/code-scanning/alerts?state=open&ref=refs/heads/main&tool_name=CodeQL&per_page=100&page=$page" --jq '.[] | (.rule.security_severity_level // .rule.severity // "unrated")')
+            [ -n "$got" ] || break
+            echo "$got" >> levels.txt
+            page=$((page + 1))
+          done
+          total=$(wc -l < levels.txt | tr -d ' ')
+          {
+            echo "### Open code scanning findings on main: $total"
+            echo
+            if [ "$total" != "0" ]; then
+              echo "| How serious | Open |"
+              echo "| --- | --- |"
+              for level in critical high medium low error warning note unrated; do
+                count=$(grep -cx "$level" levels.txt || true)
+                [ "$count" = "0" ] || echo "| $level | $count |"
+              done
+              echo
+            fi
+            echo "What each one is and where is under the repository's Security tab, Code scanning, for people with access."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
