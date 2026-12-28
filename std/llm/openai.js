@@ -231,6 +231,9 @@ export default function (ctx) {
       if (kept) return `OpenAI didn't accept that API key, and it couldn't be forgotten (${kept}). Reset this app's data to give another.`;
       return "OpenAI didn't accept that API key, so it has been forgotten. Ask again and paste the key once more.";
     }
+    // Out of credit, or asked too often: say what happened and what to do, not the vendor's own sentence.
+    if (data.error?.code === "insufficient_quota" || data.error?.code === "billing_hard_limit_reached") return "The OpenAI account this key belongs to is out of credit, so OpenAI didn't answer. Add credit to it (the OpenAI platform, under Billing) and ask again, or pick a different model.";
+    if (response.status === 429) return "OpenAI has had as many requests from this key as it allows for now. Wait a minute and ask again, or pick a different model.";
     return data.error?.message ?? `HTTP ${response.status}`;
   }
   async function list() {
