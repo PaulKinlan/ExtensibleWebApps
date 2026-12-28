@@ -207,7 +207,7 @@ const make = (kernel: ModuleKernel): ServiceProvider => {
         const w = typeof id === "string" ? waiting.get(id) : undefined;
         if (!w || w.message.to !== me) throw new Error("Not a message waiting for this plugin's reply");
         const a = isObject(answer) ? answer : { text: answer };
-        const stopReason = ["completed", "steps", "blocked", "error", "budget", "cancelled"].includes(a.stopReason as string) ? (a.stopReason as string) : "completed";
+        const stopReason = ["completed", "steps", "blocked", "error", "budget", "cancelled", "length", "unfinished"].includes(a.stopReason as string) ? (a.stopReason as string) : "completed";
         const out: Answer = { stopReason, text: String(a.text ?? "").slice(0, TEXT) };
         if (a.value !== undefined) out.value = textOf({ text: "", data: a.value }).data;
         w.resolve(out);

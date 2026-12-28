@@ -6,10 +6,16 @@
 //
 //   ACCESS_TEAM_DOMAIN  such as "example.cloudflareaccess.com"
 //   ACCESS_AUD          the Audience (AUD) tag of the Access application
+//   ACCESS_OWNERS       who is the owner, separated by commas: an email address for a person, and a
+//                       service token's Client ID (it ends ".access") for an agent
+//
+// Access admitting someone is not enough: they must be named in ACCESS_OWNERS too, so a policy
+// that is widened later does not make everyone it admits the owner. With no list, nobody is.
 
 export interface AccessConfig {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
+  ACCESS_OWNERS?: string;
 }
 
 // A person signs in with an email address. An agent sends a service token, which has none.
@@ -17,6 +23,8 @@ export type Role = "owner" | "owner-agent";
 export interface Identity {
   role: Role;
   name: string;
+  /** What ACCESS_OWNERS names: the email address in lower case, or the service token's Client ID. */
+  id: string;
 }
 
 interface AccessKey extends JsonWebKey {
@@ -33,6 +41,19 @@ export function resetAccessCache(): void {
 
 export function isAccessConfigured(config: AccessConfig): boolean {
   return Boolean(config.ACCESS_TEAM_DOMAIN && config.ACCESS_AUD);
+}
+
+// The names in ACCESS_OWNERS, or what is wrong with it. A list that can't be read names nobody:
+// one bad entry is not skipped, because the person who wrote it meant somebody.
+export function readOwners(config: AccessConfig): { owners: Set<string> } | { problem: string } {
+  const entries = (config.ACCESS_OWNERS ?? "").split(",").map((entry) => entry.trim().toLowerCase());
+  if (entries.every((entry) => !entry)) return { problem: "ACCESS_OWNERS is not set" };
+  const bad = entries.filter((entry) => !/^[^\s@]+@[^\s@]+$/.test(entry) && !/^\S+\.access$/.test(entry));
+  if (bad.length) {
+    const count = bad.length === 1 ? "One entry" : `${bad.length} entries`;
+    return { problem: `${count} in ACCESS_OWNERS is neither an email address nor a Client ID` };
+  }
+  return { owners: new Set(entries) };
 }
 
 async function findKey(
@@ -92,10 +113,10 @@ export async function identify(
     if (typeof claims.nbf === "number" && claims.nbf > now + 60) return null;
 
     if (typeof claims.email === "string" && claims.email) {
-      return { role: "owner", name: claims.email };
+      return { role: "owner", name: claims.email, id: claims.email.toLowerCase() };
     }
     if (typeof claims.common_name === "string" && claims.common_name) {
-      return { role: "owner-agent", name: "Owner's agent" };
+      return { role: "owner-agent", name: "Owner's agent", id: claims.common_name.toLowerCase() };
     }
     return null;
   } catch {
