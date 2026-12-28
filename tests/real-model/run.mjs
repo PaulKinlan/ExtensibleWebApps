@@ -450,7 +450,8 @@ await feature("app-maker", async ({ context, errors, info, track }) => {
         };
         await walk(dir, "");
       } catch (error) {
-        out["error.txt"] = String(error);
+        // No folder yet means no app was made: that is an empty answer, not an error to file beside the apps.
+        if (error?.name !== "NotFoundError") out["error.txt"] = String(error);
       }
       return out;
     });
