@@ -15,7 +15,11 @@ buildFabricSnapshot(root, snapshot);
 test.after(() => rmSync(snapshot, { recursive: true, force: true }));
 
 // Cloudflare Access as the Worker sees it: a signed token on the request, and the keys to check it.
-const access = { ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com", ACCESS_AUD: "this-site" };
+const access = {
+  ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com",
+  ACCESS_AUD: "this-site",
+  ACCESS_OWNERS: "Owner@site.test, agent.access",
+};
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1" };
 const realFetch = globalThis.fetch;
@@ -198,6 +202,48 @@ test("the owner page needs a valid sign-in for this site, and this site's own fo
   assert.equal((await post("/admin", form, { ...owner, origin: "https://evil.test" })).status, 403);
   assert.equal((await post("/admin", form, owner)).status, 403);
   assert.equal((await post("/admin", form, { ...agent, origin: "https://site.test" })).status, 403);
+});
+
+test("the owner is someone Access admits and the owner list names, and nobody when there is no list", async () => {
+  const { ACCESS_OWNERS: _, ...noList } = access;
+  const page = (owners, headers) =>
+    setup({ access: owners === undefined ? noList : { ...noList, ACCESS_OWNERS: owners } })
+      .call("/admin", { headers });
+  const mcp = (owners, headers) =>
+    setup({ access: { ...noList, ACCESS_OWNERS: owners } }).post("/admin/mcp", "{}", headers);
+  const guest = signIn({ email: "guest@example.com" });
+  const otherAgent = signIn({ common_name: "other.access" });
+
+  // Admitted and listed, however the address is capitalised on either side.
+  assert.equal((await page("owner@site.test", owner)).status, 200);
+  assert.equal((await page("someone@example.com,OWNER@SITE.TEST", owner)).status, 200);
+  assert.equal((await page("owner@site.test", signIn({ email: "Owner@Site.Test" }))).status, 200);
+
+  // Admitted and not listed.
+  const refused = await page("owner@site.test", guest);
+  assert.equal(refused.status, 403);
+  const refusedText = await refused.text();
+  assert.match(refusedText, /not named as an owner/);
+  assert.doesNotMatch(refusedText, /owner@site\.test/);
+  assert.equal((await mcp("owner@site.test,agent.access", guest)).status, 403);
+  assert.equal((await mcp("owner@site.test,agent.access", otherAgent)).status, 403);
+  // An agent's service token is admitted by Access too, so it has to be named as well.
+  assert.equal((await mcp("owner@site.test", agent)).status, 403);
+  assert.notEqual((await mcp("owner@site.test,agent.access", agent)).status, 403);
+  // Part of a listed name is not the name.
+  assert.equal((await page("the-owner@site.test", owner)).status, 403);
+
+  // No list, or one that can't be read: closed to everyone, and it says what to set.
+  for (const owners of [undefined, "", " , ", "owner@site.test,everyone", "*", "owner@site.test;guest@example.com"]) {
+    const closed = await page(owners, owner);
+    assert.equal(closed.status, 403, `owners: ${owners}`);
+    assert.match(await closed.text(), /Set the secret ACCESS_OWNERS/);
+    assert.equal((await mcp(owners ?? "", agent)).status, 403);
+  }
+  // Someone Access did not admit learns nothing about the list.
+  const stranger = await page(undefined, {});
+  assert.equal(stranger.status, 403);
+  assert.doesNotMatch(await stranger.text(), /ACCESS_OWNERS/);
 });
 
 test("the owner's agent reads, replies and records with tools, under its own name", async () => {
