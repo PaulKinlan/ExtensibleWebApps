@@ -9,6 +9,7 @@
 // device that has the passkey. Taking the keys out of the account leaves each
 // device the keys it has.
 import { watchErrors } from "../page-errors.mjs";
+import { until as untilTrue } from "../until.mjs";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -165,22 +166,21 @@ export default async function ({ check, context, errors }) {
     await first.page.click('form[data-action="make"] button[type="submit"]');
     await first.page.waitForSelector('.space-list button:has-text("Invite someone")', { timeout: 8000 }).catch(() => {});
     await open(second.page, `${server.url}/s/home/${APP}/`);
-    const inSpace = await second.page
-      .waitForFunction(
-        async () => {
-          await window.__host.command("follow", "demos/trip").catch(() => {});
-          try {
-            let dir = await navigator.storage.getDirectory();
-            for (const part of ["spaces", "home"]) dir = await dir.getDirectoryHandle(part);
-            return (await (await (await dir.getFileHandle("secrets.json")).getFile()).text()).includes("first-model");
-          } catch {
-            return false;
-          }
-        },
-        null,
-        { timeout: 20000, polling: 500 },
-      )
-      .then(() => true, () => false);
+    const inSpace = !!(await untilTrue(
+      second.page,
+      async () => {
+        await window.__host.command("follow", "demos/trip").catch(() => {});
+        try {
+          let dir = await navigator.storage.getDirectory();
+          for (const part of ["spaces", "home"]) dir = await dir.getDirectoryHandle(part);
+          return (await (await (await dir.getFileHandle("secrets.json")).getFile()).text()).includes("first-model");
+        } catch {
+          return false;
+        }
+      },
+      null,
+      { timeout: 20000, every: 500 },
+    ));
     check("keys: opening a space on an unlocked device brings her keys there with no card", inSpace && (await second.page.locator(CARD).count()) === 0);
 
     // A key given on the second device reaches the first.

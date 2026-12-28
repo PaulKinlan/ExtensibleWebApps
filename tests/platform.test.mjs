@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { watchAllPages, watchErrors } from "./page-errors.mjs";
 import { watchPolicy } from "./policy-watch.mjs";
 import { deal, LONG, OTHER, parse } from "./shards.mjs";
+import { until } from "./until.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -604,7 +605,7 @@ export default async (ctx) => {
   // note before it listens, and the status bar never fills.
   const bTab = await b.evaluate(() => window.__host.tab);
   const wordCountBack = await b.waitForFunction((t) => window.__host.traces.some((e) => e.name === "plugin:ready" && e.plugin === "word-count" && e.detail === `in tab ${t}`), bTab, { timeout: 20000 }).then(() => true, () => false);
-  const listening = wordCountBack && (await b.waitForFunction(async () => (await window.__host.command("reference")).data.plugins.find((p) => p.id === "word-count")?.hooks.includes("notes:open"), null, { timeout: 20000, polling: 100 }).then(() => true, () => false));
+  const listening = wordCountBack && !!(await until(b, async () => (await window.__host.command("reference")).data.plugins.find((p) => p.id === "word-count")?.hooks.includes("notes:open"), null, { timeout: 20000 }));
   await b.click("nav >> text=Hello there", { timeout: 10000 }).catch(() => {});
   const counted = listening && (await b.waitForFunction(() => /\d+ words/.test(document.querySelector("footer").textContent), null, { timeout: 10000 }).then(() => true, () => false));
   check("plugins work again after the handover", counted, counted ? await status(b) : `word-count ready ${wordCountBack}, listening ${listening}; footer: ${await status(b)}`);

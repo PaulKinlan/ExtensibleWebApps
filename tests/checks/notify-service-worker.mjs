@@ -10,6 +10,7 @@
 // where a granted permission is kept (Playwright installs both).
 
 import { watchErrors } from "../page-errors.mjs";
+import { until } from "../until.mjs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -90,12 +91,11 @@ async function run({ check, openTab, URL }) {
     .waitForFunction(() => window.__host.traces.find((e) => e.plugin === "notify-sw" && e.detail?.startsWith("shown "))?.detail, null, { timeout: 8000 })
     .then((h) => h.jsonValue(), () => "");
   // The page hands it to the service worker, which shows it a moment later.
-  const kept = await page
-    .waitForFunction(async () => {
+  const kept =
+    (await until(page, async () => {
       const shown = await (await navigator.serviceWorker.ready).getNotifications({ tag: "notify-sw:agent" });
       return shown.length ? shown.map((n) => ({ title: n.title, url: n.data?.url, app: n.data?.app })) : false;
-    }, null, { timeout: 5000 })
-    .then((h) => h.jsonValue(), () => []);
+    }, null, { timeout: 5000 })) || [];
   check(
     "a plugin's notification is the service worker's, with the address it came from",
     shown === "shown true" && kept.length === 1 && kept[0].title === "The writer is done" && /\/apps\/notifier\/$/.test(kept[0].url ?? "") && /\/apps\/notifier\/$/.test(kept[0].app ?? ""),
